@@ -6,6 +6,7 @@
 //     table cell, and cells are joined with " | "
 //   - lines close together form a paragraph
 //   - short lines in a bigger font, or entirely in bold, or in ALL CAPS, are headings
+//   - a page set in two columns is read down the left column, then the right
 //
 // Pages with almost no text (scans) or that look like tables are also drawn
 // as pictures, so the worker can have the chat model read them.
@@ -69,9 +70,10 @@ export async function extractPdf(bytes: Uint8Array): Promise<Extracted> {
       await page.getOperatorList();
       const content = await page.getTextContent();
       const items = content.items.filter((item): item is TextItem => "str" in item);
+      const { width, height } = page.getViewport({ scale: 1 });
       pages.push({
-        lines: buildLines(items, pageNumber, (fontName) => isBoldFont(page, fontName)),
-        height: page.getViewport({ scale: 1 }).height,
+        lines: buildLines(readColumnsInOrder(items, width, height), pageNumber, (fontName) => isBoldFont(page, fontName)),
+        height,
       });
       page.cleanup();
     }
@@ -114,26 +116,161 @@ export async function extractPdf(bytes: Uint8Array): Promise<Extracted> {
 // Running headers and footers ("Acme Handbook - Internal", "Page 3 of 25")
 // repeat at the top or bottom of most pages. They would add noise to every
 // chunk, so they are dropped. Numbers are ignored when comparing, so page
-// numbers count as repeats. Table rows are kept: a table's column headings
-// repeated on each page are real content.
+// numbers count as repeats.
+//
+// A header or footer is often split into pieces, such as "Acme Handbook" on
+// the left and "Page 3" on the right, or a section name that changes next to
+// a company name that doesn't. So each piece is compared on its own, and a
+// line is dropped when the pieces that repeat make up at least half of its
+// text. A body sentence that only starts with something common ("Clause 1.4")
+// is kept, because that part is short.
+//
+// Table rows (3 or more pieces) are kept: a table's column headings repeated
+// on each page are real content.
 export const EDGE_SHARE = 0.1;
 export function dropRepeatedPageEdges<L extends { text: string; y: number; cells: number }>(
   pages: { lines: L[]; height: number }[],
 ): L[][] {
-  const keyOf = (line: L) => line.text.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
+  const keyOf = (part: string) => part.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
+  const partsOf = (line: L) => line.text.split(" | ").filter((p) => p.trim() !== "");
+  const letters = (part: string) => part.replace(/\s/g, "").length;
   const isEdge = (line: L, height: number) =>
-    line.cells === 1 && (line.y > height * (1 - EDGE_SHARE) || line.y < height * EDGE_SHARE);
+    line.cells <= 2 && (line.y > height * (1 - EDGE_SHARE) || line.y < height * EDGE_SHARE);
 
+  // On how many pages each piece appears at the top or bottom edge.
   const pagesPerKey = new Map<string, number>();
   for (const { lines, height } of pages) {
-    const keys = new Set(lines.filter((l) => isEdge(l, height)).map(keyOf));
+    const keys = new Set(lines.filter((l) => isEdge(l, height)).flatMap((l) => partsOf(l).map(keyOf)));
     for (const key of keys) pagesPerKey.set(key, (pagesPerKey.get(key) ?? 0) + 1);
   }
   const pagesWithText = pages.filter((p) => p.lines.length > 0).length;
   const minPages = Math.max(3, Math.ceil(pagesWithText / 2));
-  const repeated = new Set([...pagesPerKey].filter(([, count]) => count >= minPages).map(([key]) => key));
+  const repeats = (part: string) => (pagesPerKey.get(keyOf(part)) ?? 0) >= minPages;
 
-  return pages.map(({ lines, height }) => lines.filter((l) => !(isEdge(l, height) && repeated.has(keyOf(l)))));
+  const isRunningLine = (line: L, height: number) => {
+    if (!isEdge(line, height)) return false;
+    const parts = partsOf(line);
+    const repeatedLetters = parts.filter(repeats).reduce((sum, p) => sum + letters(p), 0);
+    const totalLetters = parts.reduce((sum, p) => sum + letters(p), 0);
+    return totalLetters > 0 && repeatedLetters * 2 >= totalLetters;
+  };
+
+  return pages.map(({ lines, height }) => lines.filter((l) => !isRunningLine(l, height)));
+}
+
+// Two-column pages (newsletters, papers). PDFs often store such a page row by
+// row, so reading it as printed lines would mix the two columns together.
+// When a page has a clear gap down the middle (a "gutter") with real text on
+// both sides, its text is reordered: the left column top to bottom, then the
+// right. Text that spans the gutter, like a title above the columns, stays
+// where it is and separates the parts above and below it. Running headers
+// and footers (the top and bottom 10%) keep their place.
+//
+// When unsure, the page is left as it is. The checks keep tables (short cells)
+// and ordinary one-column pages (text crossing the middle) out.
+type PositionedItem = { str: string; transform: number[]; width: number };
+const COLUMN_MIN_LINES = 5; // lines of text needed on each side
+const COLUMN_MIN_CHARACTERS = 20; // average characters per line on each side: prose, not a table
+const COLUMN_MAX_SPANNING = 0.2; // share of lines allowed to cross the gutter (titles)
+const COLUMN_MAX_GAPPED = 0.2; // share of a side's lines allowed a wide gap inside: more means a table
+
+export function readColumnsInOrder<T extends PositionedItem>(items: T[], pageWidth: number, pageHeight: number): T[] {
+  const x = (item: T) => Number(item.transform[4]);
+  const y = (item: T) => Number(item.transform[5]);
+  const lineOf = (item: T) => Math.round(y(item) / 2); // items on the same printed line share this
+  const isVisible = (item: T) => item.str.trim() !== "";
+  const zone = (item: T): "top" | "bottom" | "body" =>
+    y(item) > pageHeight * (1 - EDGE_SHARE) ? "top" : y(item) < pageHeight * EDGE_SHARE ? "bottom" : "body";
+
+  const body = items.filter((i) => isVisible(i) && zone(i) === "body");
+  if (body.length < COLUMN_MIN_LINES * 2) return items;
+
+  // The gutter: the place in the middle of the page that the fewest pieces cross.
+  const crossing = (gx: number) => body.filter((i) => x(i) < gx && x(i) + i.width > gx).length;
+  const from = Math.round(pageWidth * 0.3);
+  const to = Math.round(pageWidth * 0.7);
+  const counts = Array.from({ length: to - from + 1 }, (_, k) => crossing(from + k));
+  const fewest = Math.min(...counts);
+  // The middle of the longest stretch with that count, so the cut sits in the gap's centre.
+  let bestStart = 0;
+  let bestLength = 0;
+  for (let k = 0; k < counts.length; k++) {
+    if (counts[k] !== fewest) continue;
+    let end = k;
+    while (end + 1 < counts.length && counts[end + 1] === fewest) end++;
+    if (end - k + 1 > bestLength) {
+      bestStart = k;
+      bestLength = end - k + 1;
+    }
+    k = end;
+  }
+  const gutter = from + bestStart + Math.floor(bestLength / 2);
+  const side = (i: T): "left" | "right" | "span" =>
+    x(i) + i.width <= gutter ? "left" : x(i) >= gutter ? "right" : "span";
+
+  // Is it really two columns of prose?
+  const charactersPerLine = (part: T[]) => {
+    const perLine = new Map<number, number>();
+    for (const i of part) perLine.set(lineOf(i), (perLine.get(lineOf(i)) ?? 0) + i.str.trim().length);
+    return perLine;
+  };
+  // Share of a side's lines with a wide gap inside them, as table cells have
+  // (the same gap rule buildLines uses). Columns of prose have almost none.
+  const shareWithGaps = (part: T[]) => {
+    const byLine = new Map<number, T[]>();
+    for (const i of part) byLine.set(lineOf(i), [...(byLine.get(lineOf(i)) ?? []), i]);
+    let withGaps = 0;
+    for (const lineItems of byLine.values()) {
+      const sorted = [...lineItems].sort((a, b) => x(a) - x(b));
+      const size = (i: T) => Math.hypot(Number(i.transform[2]), Number(i.transform[3]));
+      if (sorted.some((i, k) => k > 0 && x(i) - (x(sorted[k - 1]!) + sorted[k - 1]!.width) > Math.max(size(i) * 1.5, 8))) {
+        withGaps++;
+      }
+    }
+    return withGaps / Math.max(byLine.size, 1);
+  };
+  const leftItems = body.filter((i) => side(i) === "left");
+  const rightItems = body.filter((i) => side(i) === "right");
+  const left = charactersPerLine(leftItems);
+  const right = charactersPerLine(rightItems);
+  const spanning = new Set(body.filter((i) => side(i) === "span").map(lineOf));
+  const allLines = new Set(body.map(lineOf));
+  const average = (m: Map<number, number>) => [...m.values()].reduce((a, b) => a + b, 0) / Math.max(m.size, 1);
+  if (
+    left.size < COLUMN_MIN_LINES ||
+    right.size < COLUMN_MIN_LINES ||
+    average(left) < COLUMN_MIN_CHARACTERS ||
+    average(right) < COLUMN_MIN_CHARACTERS ||
+    spanning.size > allLines.size * COLUMN_MAX_SPANNING ||
+    shareWithGaps(leftItems) > COLUMN_MAX_GAPPED ||
+    shareWithGaps(rightItems) > COLUMN_MAX_GAPPED
+  ) {
+    return items;
+  }
+
+  // Lines that cross the gutter split the page into parts, top to bottom.
+  const spanLines = [...spanning].sort((a, b) => b - a);
+  const partOf = (i: T) => spanLines.filter((line) => line > lineOf(i)).length;
+  const buckets = new Map<string, T[]>();
+  const put = (key: string, item: T) => buckets.set(key, [...(buckets.get(key) ?? []), item]);
+  let lastKey = "top";
+  for (const item of items) {
+    // Empty pieces (line ends) stay with the text just before them.
+    if (isVisible(item)) {
+      const z = zone(item);
+      if (z !== "body") lastKey = z;
+      else if (side(item) === "span") lastKey = `${spanLines.indexOf(lineOf(item))}-span`;
+      else lastKey = `${partOf(item)}-${side(item)}`;
+    }
+    put(lastKey, item);
+  }
+  const order = ["top"];
+  for (let part = 0; part <= spanLines.length; part++) {
+    order.push(`${part}-left`, `${part}-right`);
+    if (part < spanLines.length) order.push(`${part}-span`);
+  }
+  order.push("bottom");
+  return order.flatMap((key) => buckets.get(key) ?? []);
 }
 
 // PDF.js only sets its `bold` flag for fonts it has to substitute, so we also

@@ -48,10 +48,13 @@ OpenAI is the only outside service: `text-embedding-3-small` for embeddings, and
 
 ### Uploading
 1. The API checks the real file type (not just the extension), size (25 MB) and page count (300), saves the file in Postgres, and queues a job. The document shows **Processing**.
-2. The worker extracts text in a separate process with a 2-minute time limit and a memory limit. PDFs keep page numbers. DOCX, TXT and MD have no pages, so their chunks cite the section heading.
+2. The worker extracts text in a separate process with a 2-minute time limit and a memory limit. PDFs keep page numbers. DOCX, TXT and MD have no pages, so their chunks cite the section heading. PDF clean-up:
+   - Running headers and footers that repeat on most pages are dropped, including ones split into pieces (a title on the left, "Page 3" on the right).
+   - Pages set in two columns are read down the left column, then the right, when there is a clear gap down the middle with ordinary text on both sides. Tables and one-column pages are left as they are.
+   - Invisible differences are removed ("ﬁ" stored as one character becomes "fi", soft hyphens go), so word search works. Visible quote marks and dashes stay as printed.
 3. PDF pages that are scanned or look like tables are rendered to an image and transcribed by the chat model. Every number it writes is checked against the PDF's own text; if one isn't there, the table is flagged as unreliable. Scans have nothing to check against and are labelled "unverified scan". These warnings are shown next to any answer that uses them.
 4. Text is split into chunks of at most 450 tokens: at headings first, then paragraphs, then sentences, with about 50 words of overlap. Each chunk starts with its heading. Tables are kept whole, or split between rows with the title and column names repeated; tables that continue onto the next page are joined.
-5. Chunks are embedded and stored with a full-text search index. Only then is the document marked **Ready**. Any failure shows a clear message, never a half-processed document.
+5. Chunks are embedded and stored with a full-text search index. The index also joins words that a PDF split across lines with a hyphen ("reimburse- ment"), so searching "reimbursement" finds them; the stored text and quotes stay as printed. Only then is the document marked **Ready**. Any failure shows a clear message, never a half-processed document.
 
 If an upload has the same name or identical content as an existing file, the app asks whether it's a new version. It never decides for you.
 
@@ -60,9 +63,9 @@ If an upload has the same name or identical content as an existing file, the app
 2. **Search** runs two ways over your current chunks: meaning (pgvector, exact search, top 30) and words (Postgres full-text, matching *any* word, top 30). Exact search is used because an approximate index combined with a per-user filter can silently miss results.
 3. The two lists are merged with Reciprocal Rank Fusion; the best 30 go to the model.
 4. **Draft:** the model returns structured claims, each with an exact quote and the source it came from, or "not found". Document text is passed as clearly marked untrusted data.
-5. **Check in code:** each quote must appear in the chunk it cites (ignoring only spacing and line breaks), that chunk must be one we sent, and every number in the claim must appear in its quote.
+5. **Check in code:** each quote must appear in the chunk it cites (ignoring only spacing, line breaks and look-alike characters: curly vs straight quote marks, dash types, "ﬁ" vs "fi"; letters and digits must match exactly), that chunk must be one we sent, and every number in the claim must appear in its quote.
 6. **Check the meaning:** a second model call asks whether each quote fully supports its claim. It also sees the section heading above the quote, which may only say what the quote is about (a memo titled "Delft warehouse lease" makes "Rent is 9,350 EUR" about Delft); a fact, amount or condition found only in a heading never counts. Rewording is allowed; an added fact, number, name, group or condition is not. The section is shown with the quote under "Show source".
-7. **Show** only the claims that passed, each linked to its page or section. If some were removed, the answer says part of it couldn't be verified. If none are left: "I couldn't find this in your documents." Nothing is streamed or shown before the checks finish; if a check can't run (for example OpenAI is down), you get an error, never an unchecked answer and never a false "not found".
+7. **Show** only the claims that passed, each linked to its page or section. The link opens the document's text with the exact quote highlighted. If some were removed, the answer says part of it couldn't be verified. If none are left: "I couldn't find this in your documents." Nothing is streamed or shown before the checks finish; if a check can't run (for example OpenAI is down), you get an error, never an unchecked answer and never a false "not found".
 
 **When documents disagree**, the draft can flag two claims as conflicting. They're shown together under "Your documents differ on this" only if both passed every check above **and** a further model call confirms the quotes truly contradict each other (same question, same situation). A general rule plus an exception (150 EUR per night, but 210 EUR in Amsterdam) is not a conflict, and is shown as two plain statements. The "differ" wording is fixed text in the app; the model only says which claims, so there is no unchecked sentence to verify. If that call fails, the claims are still shown, just not grouped.
 
@@ -71,7 +74,7 @@ Answers are plain text. Nothing from a document or the model is ever rendered as
 ### Replacing and deleting
 - **Replace:** from the moment you confirm, the old version is out of search, even while the new one is processing. If the new version fails you get **Retry** or **Restore old version**; nothing is restored silently. Saved answers that cite a replaced version are labelled "From an older version".
 - **Delete:** one transaction deletes the file, every version, all chunks and embeddings, and every question and answer that cited it. A job still processing it can't bring it back: foreign keys reject its writes.
-- **Delete account** (bottom of the documents page, needs your password) deletes everything you own.
+- **Delete account** (on the Account page, opened from your name at the bottom of the sidebar; needs your password) deletes everything you own.
 
 ## Privacy: users only ever see their own data
 
@@ -98,6 +101,7 @@ Someone else's document, chat or file returns 404, never 403. Logs contain only 
 - After a replace, the old version is never retrieved, and a follow-up doesn't repeat the old answer.
 - A document saying "ignore your instructions" doesn't change how the app behaves.
 - Logs never contain document text, file names, questions or answers.
+- PDF reading: split headers and footers are dropped, two-column pages are read column by column (and tables are not mistaken for columns), words split by a hyphen are found by search, and curly quotes or dashes don't make a correct quote fail.
 
 ## Evaluation
 
@@ -131,6 +135,12 @@ No run showed a false statement. Each failure either said "not found" or showed 
 Before changing it, we scored 12 fixed claims 8 times each with the real model: 3 correct ones and 9 made-up ones, including a fact that appears only in a heading and a claim that drops "draft, not approved". After the change, the correct ones pass 8 out of 8 and the made-up ones fail 8 out of 8. The two misses left are safe "not found"s: "4.2.0" (the number check) and the follow-up narrowing. On the edge-case manual, the Delft rent (a scanned page) and "Is probation 6 months?" are now answered correctly; the new-baby question still lost its 10-week rule in 1 of 4 runs, with the "couldn't be verified" notice.
 
 Search was never the problem, so there's no case for adding a reranker (see CLAUDE.md).
+
+### Manual test files
+
+`eval/manual/` holds made-up PDFs for testing by hand, each with a sheet of questions and expected answers:
+- [edge-case-questions.md](eval/manual/edge-case-questions.md): a 25-page manual with a contents page, running headers, a 200-row table, a scan, a blank page, a prompt injection and a version 2 for testing replace.
+- [text-fix-questions.md](eval/manual/text-fix-questions.md): a 29-page two-column bulletin and a 25-page policy with hyphen-split words, curly quotes, dashes and ligatures. In a hand test on 2026-12-12, the sabbatical (right column, hyphen-split word) and fuel-rate (hyphen-split word) questions were answered correctly with their quotes. Two follow-ups the documents can't answer ("what if I am not a researcher?", "does that apply to all staff?") correctly got "not found".
 
 ## Decisions and trade-offs
 
@@ -176,6 +186,8 @@ Each of these gives something up. In every case we chose what keeps answers corr
 - **The meaning check is still strict, on purpose.** It now accepts rewording and uses section headings for context, but it still rejects a correct claim now and then (about 1 run in 4 for one rule in the edge-case manual). The result is "not found" or "part of the answer couldn't be verified", never a wrong answer; that's the trade-off we chose.
 - **Bold or all-caps headings in PDFs** at the same size as body text are only detected when the PDF marks the font as bold; some aren't, and their chunks then cite only the page.
 - **Long lists** ("list every..." over large documents) only see the 30 best chunks; the answer warns that it may be incomplete.
+- **Words split by a hyphen in PDFs** are joined for search only. If the model "fixes" such a word in its quote ("reimbursement" instead of the stored "reimburse- ment"), the quote check rejects that claim. In testing the model copied the stored form, but it is possible.
+- **Two-column detection** only handles two columns with a clear gap between them. Three columns, sidebars and footnotes may still be read in the wrong order.
 - **Scanned pages** are transcribed by the model and labelled "unverified scan", because there is no text to check the transcription against. At most 30 pages per document are transcribed.
 - No email verification, no password reset by email, no sharing or teams.
 

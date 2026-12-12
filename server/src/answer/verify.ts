@@ -2,6 +2,8 @@
 // question", step 5). They are deliberately strict: a wrongly dropped claim
 // costs a little helpfulness, a wrongly kept one costs trust.
 
+import { sameLooking } from "../ingest/characters.js";
+
 export type DraftClaim = { claim: string; quote: string; source: string };
 
 export type CheckFailure =
@@ -10,8 +12,9 @@ export type CheckFailure =
   | "quote_not_in_source" // the quote is not word-for-word in that chunk
   | "number_not_in_quote"; // the claim has a number its quote doesn't contain
 
-// Treats any run of spaces, tabs and line breaks as one space. This is the
-// only difference between quote and chunk that we forgive.
+// Treats any run of spaces, tabs and line breaks as one space. Together with
+// look-alike characters (see sameLooking), this is the only difference between
+// quote and chunk that we forgive.
 export function normalizeSpacing(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
@@ -28,9 +31,11 @@ export function checkClaim(claim: DraftClaim, sentChunks: Map<string, string>): 
   const chunkText = sentChunks.get(claim.source);
   if (chunkText === undefined) return "unknown_source";
 
-  const quote = normalizeSpacing(claim.quote);
+  // Look-alike characters (curly vs straight quotes, dashes, "ﬁ") count as
+  // equal; letters and digits must match exactly.
+  const quote = normalizeSpacing(sameLooking(claim.quote));
   if (quote === "") return "empty_quote";
-  if (!normalizeSpacing(chunkText).includes(quote)) return "quote_not_in_source";
+  if (!normalizeSpacing(sameLooking(chunkText)).includes(quote)) return "quote_not_in_source";
 
   const quoteNumbers = new Set(numbersIn(quote));
   if (numbersIn(claim.claim).some((n) => !quoteNumbers.has(n))) return "number_not_in_quote";

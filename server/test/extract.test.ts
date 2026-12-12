@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chunkBlocks } from "../src/ingest/chunk.js";
-import { dropRepeatedPageEdges, extractPdf, MAX_PAGES } from "../src/ingest/extract-pdf.js";
+import { dropRepeatedPageEdges, extractPdf, MAX_PAGES, readColumnsInOrder } from "../src/ingest/extract-pdf.js";
 import { extractMarkdown, extractPlainText } from "../src/ingest/extract-text.js";
 import { cleanFilename, detectFileType } from "../src/ingest/filetype.js";
 import { makePdf, type PdfLine } from "./helpers/make-pdf.js";
@@ -85,6 +85,76 @@ describe("extractPdf", () => {
   });
 });
 
+describe("two-column pages", () => {
+  // Short enough (about 190 points at 11 pt) that the left column ends well before x=320.
+  const leftText = (i: number) => `Left column sentence ${i} about leave rules.`;
+  const rightText = (i: number) => `Right column sentence ${i} about expenses.`;
+  const prose = (b: { kind: string }) => b.kind === "paragraph";
+  const allText = (blocks: { kind: string; text?: string }[]) =>
+    blocks.filter(prose).map((b) => b.text ?? "").join(" ");
+
+  it("reads the left column top to bottom, then the right, under a full-width title", async () => {
+    const pdf = makePdf([
+      [
+        { text: "Staff Newsletter for the whole company, spring edition", size: 16 },
+        ...Array.from({ length: 12 }, (_, i) => ({ columns: [leftText(i + 1), rightText(i + 1)] as [string, string] })),
+      ],
+    ]);
+    const result = await extractPdf(pdf);
+    expect(result.blocks[0]).toMatchObject({ kind: "heading", text: "Staff Newsletter for the whole company, spring edition" });
+    const text = allText(result.blocks);
+    // Every left sentence comes before every right sentence, each in order, and no line mixes the two.
+    const lefts = Array.from({ length: 12 }, (_, i) => text.indexOf(leftText(i + 1)));
+    const rights = Array.from({ length: 12 }, (_, i) => text.indexOf(rightText(i + 1)));
+    expect([...lefts, ...rights].every((p) => p >= 0)).toBe(true);
+    expect(lefts).toEqual([...lefts].sort((a, b) => a - b));
+    expect(rights).toEqual([...rights].sort((a, b) => a - b));
+    expect(Math.max(...lefts)).toBeLessThan(Math.min(...rights));
+    expect(text).not.toContain(" | ");
+  });
+
+  it("leaves an ordinary one-column page as it is", async () => {
+    const pdf = makePdf([bodyLines(1, 15)]);
+    const result = await extractPdf(pdf);
+    expect(allText(result.blocks)).toContain(
+      "Line 1 of this paragraph is printed on page 1 of the handbook. Line 2 of this paragraph",
+    );
+  });
+
+  it("leaves a two-column table of short cells as rows", async () => {
+    const items = Array.from({ length: 8 }, (_, i) => [
+      { str: `Item ${i}`, transform: [11, 0, 0, 11, 72, 700 - i * 20], width: 40 },
+      { str: `${i * 10} EUR`, transform: [11, 0, 0, 11, 320, 700 - i * 20], width: 40 },
+    ]).flat();
+    expect(readColumnsInOrder(items, 612, 792)).toEqual(items);
+  });
+
+  it("leaves a four-column table with long cells as rows", () => {
+    // Like an invoice list: the widest gap (between supplier and amount) must not be taken for a gutter.
+    const at = (str: string, x: number, y: number) => ({ str, transform: [10, 0, 0, 10, x, y], width: str.length * 5 });
+    const items = Array.from({ length: 10 }, (_, i) => [
+      at(`44${i}0`, 72, 700 - i * 14),
+      at("Veldman Office Supplies", 150, 700 - i * 14),
+      at("12,480.00", 345, 700 - i * 14),
+      at("15 March 2026", 455, 700 - i * 14),
+    ]).flat();
+    expect(readColumnsInOrder(items, 612, 792)).toEqual(items);
+  });
+
+  it("keeps running headers and footers in their place", () => {
+    const at = (str: string, x: number, y: number) => ({ str, transform: [11, 0, 0, 11, x, y], width: 190 });
+    const items = [
+      at("Acme Newsletter", 72, 760),
+      ...Array.from({ length: 8 }, (_, i) => [at(leftText(i), 72, 650 - i * 15), at(rightText(i), 320, 650 - i * 15)]).flat(),
+      at("Page 3", 320, 30),
+    ];
+    const ordered = readColumnsInOrder(items, 612, 792).map((i) => i.str);
+    expect(ordered[0]).toBe("Acme Newsletter");
+    expect(ordered.at(-1)).toBe("Page 3");
+    expect(ordered.slice(1, 9)).toEqual(Array.from({ length: 8 }, (_, i) => leftText(i)));
+  });
+});
+
 describe("text formats", () => {
   it("reads Markdown headings and paragraphs, ignoring # inside code blocks", () => {
     const md = "# Guide\n\nIntro text.\n\n## Setup\n\n```\n# not a heading\n```\n\nRun it.";
@@ -157,6 +227,36 @@ describe("dropRepeatedPageEdges", () => {
       lines: [line(n <= 2 ? "Draft" : `Unique heading ${"y".repeat(n)}`, 780), line(`Body ${"z".repeat(n)}`, 400)],
     }));
     expect(dropRepeatedPageEdges(pages).flat().filter((l) => l.text === "Draft")).toHaveLength(2);
+  });
+
+  it("drops a footer split into two pieces, like a title on the left and the page number on the right", () => {
+    const pages = [1, 2, 3, 4, 5].map((n) => ({
+      height: 800,
+      lines: [line(`Body ${"b".repeat(n)}`, 400), line(`Acme Ltd - Employee Handbook | Page ${n}`, 30, 2)],
+    }));
+    expect(dropRepeatedPageEdges(pages).flat().map((l) => l.text)).toEqual([1, 2, 3, 4, 5].map((n) => `Body ${"b".repeat(n)}`));
+  });
+
+  it("drops a header whose section name changes, when the rest of it repeats", () => {
+    const sections = ["Section 1: Overview", "Section 1: Overview", "Section 2: Leave", "Section 3: Pay", "Section 3: Pay"];
+    const pages = sections.map((section, i) => ({
+      height: 800,
+      lines: [line(`${section} | Acme Logistics Pvt Ltd | Confidential`, 780, 2), line(`Body ${"b".repeat(i + 1)}`, 400)],
+    }));
+    expect(dropRepeatedPageEdges(pages).flat().map((l) => l.text)).toEqual([1, 2, 3, 4, 5].map((n) => `Body ${"b".repeat(n)}`));
+  });
+
+  it("keeps a body sentence near the bottom that only starts with a common label", () => {
+    const pages = [1, 2, 3, 4, 5].map((n) => ({
+      height: 800,
+      lines: [
+        line(`Clause 1.${n} | At site ${n} the manager records every visitor in the logbook ${"v".repeat(n)}.`, 70, 2),
+        line(`Page ${n}`, 30),
+      ],
+    }));
+    const kept = dropRepeatedPageEdges(pages).flat().map((l) => l.text);
+    expect(kept).toHaveLength(5);
+    expect(kept.every((t) => t.startsWith("Clause"))).toBe(true);
   });
 
   it("keeps everything in a short document (fewer than 3 pages)", () => {

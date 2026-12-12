@@ -4,6 +4,8 @@
 //   bold         use Helvetica-Bold
 //   newParagraph leave a gap before the line
 //   cells        table cells, placed in columns 150 points apart
+//   columns      one line of a two-column page: left text at x=72, right at x=320,
+//                written row by row (the order that mixes columns up)
 //   shape        draw a filled box instead of text (a stand-in for a scanned image)
 
 export type PdfLine = {
@@ -12,6 +14,7 @@ export type PdfLine = {
   bold?: boolean;
   newParagraph?: boolean;
   cells?: string[];
+  columns?: [string, string];
   shape?: boolean;
 };
 
@@ -34,6 +37,11 @@ export function makePdf(pages: PdfLine[][]): Uint8Array {
       y -= size * (line.newParagraph ? 2.6 : 1.3);
       if (line.shape) return `0.3 g 72 ${(y - 200).toFixed(1)} 400 200 re f 0 g`;
       const font = line.bold ? "/F2" : "/F1";
+      if (line.columns) {
+        return line.columns
+          .map((text, i) => `BT ${font} ${size} Tf ${i === 0 ? 72 : 320} ${y.toFixed(1)} Td (${escapePdfText(text)}) Tj ET`)
+          .join("\n");
+      }
       if (line.cells) {
         return line.cells
           .map((cell, i) => `BT ${font} ${size} Tf ${72 + i * 150} ${y.toFixed(1)} Td (${escapePdfText(cell)}) Tj ET`)

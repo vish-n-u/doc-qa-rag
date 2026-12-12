@@ -5,7 +5,8 @@
 import type pg from "pg";
 import { withUser } from "../db.js";
 import { chunkBlocks } from "../ingest/chunk.js";
-import { ProcessingError, failureMessages, type Extracted, type FailureReason, type FileType } from "../ingest/types.js";
+import { fixInvisible } from "../ingest/characters.js";
+import { ProcessingError, failureMessages, type Block, type Extracted, type FailureReason, type FileType } from "../ingest/types.js";
 import type { Embedder } from "../ai/embed.js";
 import type { Transcriber } from "../ai/transcribe.js";
 import { applyTranscriptions, type Transcription } from "../ingest/transcription.js";
@@ -56,7 +57,9 @@ export async function processNextJob(deps: Deps): Promise<boolean> {
 
     const raw = await deps.extract(file.file_type, file.content);
     const extracted = applyTranscriptions(raw, await transcribePages(deps, raw.pagesToTranscribe));
-    const drafts = chunkBlocks(extracted.blocks);
+    // Invisible character differences ("ﬁ" stored as one character, soft
+    // hyphens) are removed so word search works; visible text is unchanged.
+    const drafts = chunkBlocks(extracted.blocks.map(fixBlockText));
     if (drafts.length === 0) throw new ProcessingError("no_text");
     const embeddings = await deps.embed(drafts.map((d) => d.content));
 
@@ -157,4 +160,15 @@ async function finishJob(pool: pg.Pool, job: ClaimedJob, status: "done" | "faile
       status,
     ]),
   );
+}
+
+// Applies fixInvisible to every piece of text in a block.
+function fixBlockText(block: Block): Block {
+  if (block.kind !== "table") return { ...block, text: fixInvisible(block.text) };
+  return {
+    ...block,
+    title: block.title === null ? null : fixInvisible(block.title),
+    header: block.header?.map(fixInvisible) ?? null,
+    rows: block.rows.map((row) => ({ ...row, cells: row.cells.map(fixInvisible) })),
+  };
 }

@@ -47,6 +47,7 @@ async function addDocument(
   });
 }
 
+let hyphenA: string;
 let invoiceA = "";
 let leaveA = "";
 let leaveB = "";
@@ -58,11 +59,13 @@ beforeAll(async () => {
       `${id}@example.test`,
     ]);
   }
-  [invoiceA, leaveA] = (await addDocument(userA, "ready", [
+  [invoiceA, leaveA, , hyphenA] = (await addDocument(userA, "ready", [
     { content: "Invoices\n\nInvoice 4471 from Northwind was approved on 3 March.", axis: 1 },
     { content: "Time off\n\nNew parents receive 16 weeks of paid parental leave.", axis: 2 },
     { content: "Expenses\n\nKeep receipts for every purchase.", axis: 3 },
-  ])) as [string, string];
+    // A word split across two PDF lines with a hyphen, as the extractor stores it.
+    { content: "Contracts\n\nEvery new employ- ment contract needs a signature.", axis: 4 },
+  ])) as [string, string, string, string];
   [leaveB] = (await addDocument(userB, "ready", [
     { content: "Holidays\n\nStaff get 25 days of annual leave.", axis: 2 },
   ])) as [string];
@@ -97,6 +100,12 @@ describe("searchChunks", () => {
   it("finds an exact invoice number by words, even when other words don't match", async () => {
     const hits = await searchChunks(pool, userA, direction(999), "What is the status of Invoice 4471?");
     expect(hits[0]!.chunkId).toBe(invoiceA);
+    expect(hits[0]!.ranks.words).toBe(1);
+  });
+
+  it("finds a word that the PDF split across two lines with a hyphen", async () => {
+    const hits = await searchChunks(pool, userA, direction(999), "employment");
+    expect(hits[0]!.chunkId).toBe(hyphenA);
     expect(hits[0]!.ranks.words).toBe(1);
   });
 

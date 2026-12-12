@@ -71,3 +71,30 @@ describe("numbersIn", () => {
     expect(numbersIn("1,5")).toEqual(["1,5"]);
   });
 });
+
+describe("checkClaim with look-alike characters", () => {
+  // As PDFs often store them: curly apostrophe and quotes, a long dash, and "ﬁ" as one character.
+  const typeset = new Map([
+    ["S1", "The employee isn’t required to work “on call” — except during the ﬁrst 30 days."],
+  ]);
+  const quoteOf = (quote: string, claim = "Employees work on call only in the first 30 days.") =>
+    checkClaim({ claim, quote, source: "S1" }, typeset);
+
+  it("accepts a quote written with straight quotes, a plain dash and a plain fi", () => {
+    expect(quoteOf(`The employee isn't required to work "on call" - except during the first 30 days.`)).toBeNull();
+  });
+
+  it("accepts a quote copied with the document's own characters", () => {
+    expect(quoteOf("isn’t required to work “on call” — except during the ﬁrst 30 days")).toBeNull();
+  });
+
+  it("still blocks a changed word", () => {
+    expect(quoteOf(`The employee is required to work "on call"`)).toBe("quote_not_in_source");
+    expect(quoteOf(`The employee is not required to work "on call"`)).toBe("quote_not_in_source");
+  });
+
+  it("still blocks a changed number", () => {
+    expect(quoteOf("except during the first 31 days", "Only in the first 31 days.")).toBe("quote_not_in_source");
+    expect(quoteOf("except during the first 30 days", "Only in the first 31 days.")).toBe("number_not_in_quote");
+  });
+});
