@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+/* Verbatim's theme: calm and trustworthy. White space, deep ink-blue accents,
+   serif headings. The fonts are bundled at build time (see layout.tsx). */
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), ui-serif, Georgia, serif;
+}
+
+@theme {
+  --color-brand: #1e3a8a;
+  --color-brand-hover: #172f70;
+  --color-brand-soft: #eef2fb;
+  --color-brand-line: #c7d2ee;
+  --color-paper: #f8fafc;
+}
+
+@layer base {
+  body {
+    @apply bg-white font-sans text-slate-800 antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-serif text-slate-900;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-brand text-white hover:bg-brand-hover;
+  }
+  .btn-secondary {
+    @apply border border-slate-300 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50;
+  }
+  .btn-danger {
+    @apply border border-red-200 bg-white text-red-700 hover:bg-red-50;
+  }
+  .btn-sm {
+    @apply px-3 py-1.5 text-xs;
+  }
+  .card {
+    @apply rounded-xl border border-slate-200 bg-white shadow-sm;
+  }
+  .input {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20;
+  }
+  .label {
+    @apply flex flex-col gap-1.5 text-sm font-medium text-slate-700;
+  }
+  .quote {
+    @apply border-l-4 border-brand-line bg-brand-soft/60 py-2 pr-3 pl-4 font-serif text-[0.95rem] leading-relaxed text-slate-800;
+  }
+  .notice-warn {
+    @apply rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900;
+  }
+  .notice-error {
+    @apply rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800;
+  }
+  .notice-info {
+    @apply rounded-lg border border-brand-line bg-brand-soft px-3 py-2 text-sm text-slate-800;
+  }
+  .link {
+    @apply font-medium text-brand underline-offset-4 hover:underline;
+  }
+}

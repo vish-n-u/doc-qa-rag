@@ -1,0 +1,460 @@
+[
+  {
+    "kind": "simple fact",
+    "question": "How many days of annual leave do employees get?",
+    "understoodAs": "How many days of annual leave do employees get?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "employee-handbook.md",
+        "claim": "Employees get 25 days of annual leave per year, plus public holidays.",
+        "quote": "Every employee gets 25 days of annual leave per year, plus public holidays."
+      }
+    ]
+  },
+  {
+    "kind": "simple fact",
+    "question": "What are the core working hours?",
+    "understoodAs": "What are the core working hours?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "employee-handbook.md",
+        "claim": "Core working hours are 10:00 to 15:00, Monday to Friday.",
+        "quote": "Our core hours are 10:00 to 15:00, Monday to Friday."
+      }
+    ]
+  },
+  {
+    "kind": "simple fact",
+    "question": "When does the supply agreement start?",
+    "understoodAs": "When does the supply agreement start?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "supply-agreement.pdf",
+        "claim": "The supply agreement starts on 1 February 2026.",
+        "quote": "This agreement starts on 1 February 2026"
+      }
+    ]
+  },
+  {
+    "kind": "simple fact",
+    "question": "What new features came in Tallyhub 4.2.0?",
+    "understoodAs": "What new features came in Tallyhub 4.2.0?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "not_found",
+    "removedClaims": 2,
+    "outcome": "missed: said not found",
+    "shown": []
+  },
+  {
+    "kind": "simple fact",
+    "question": "Which country's law governs the supply agreement?",
+    "understoodAs": "Which country's law governs the supply agreement?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "supply-agreement.pdf",
+        "claim": "Norwegian law governs the supply agreement.",
+        "quote": "This agreement is governed by the laws of Norway."
+      }
+    ]
+  },
+  {
+    "kind": "exact number",
+    "question": "What is the liability cap in the supply agreement?",
+    "understoodAs": "What is the liability cap in the supply agreement?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "supply-agreement.pdf",
+        "claim": "Each party’s total liability is capped at 250,000 euros.",
+        "quote": "Each party’s total liability under this agreement is capped at 250,000 euros."
+      },
+      {
+        "file": "supply-agreement.pdf",
+        "claim": "The cap does not apply to losses caused by gross negligence or fraud.",
+        "quote": "This cap does not apply to losses caused by gross negligence or fraud."
+      }
+    ]
+  },
+  {
+    "kind": "exact number",
+    "question": "What interest is charged on late payments under the supply agreement?",
+    "understoodAs": "What interest is charged on late payments under the supply agreement?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "supply-agreement.pdf",
+        "claim": "Late payments incur interest of 1.5% per month on the unpaid amount.",
+        "quote": "Late payments carry interest of 1.5% per month on the unpaid amount."
+      }
+    ]
+  },
+  {
+    "kind": "exact number",
+    "question": "How long do password reset links stay valid now?",
+    "understoodAs": "How long do password reset links stay valid now?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "release-notes.txt",
+        "claim": "Password reset links stay valid for 1 hour now.",
+        "quote": "Security: password reset links now expire after 1 hour."
+      }
+    ]
+  },
+  {
+    "kind": "exact number",
+    "question": "What is the daily meal allowance when travelling for work?",
+    "understoodAs": "What is the daily meal allowance when travelling for work?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "employee-handbook.md",
+        "claim": "The daily meal allowance for work travel is up to 45 euros per day.",
+        "quote": "When travelling for work, meals are covered up to 45 euros per day."
+      },
+      {
+        "file": "employee-handbook.md",
+        "claim": "Alcohol is not reimbursed.",
+        "quote": "Alcohol is never reimbursed."
+      }
+    ]
+  },
+  {
+    "kind": "conditions",
+    "question": "How much parental leave does a birth parent get?",
+    "understoodAs": "How much parental leave does a birth parent get?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "employee-handbook.md",
+        "claim": "A birth parent with at least one year of service gets 26 weeks of parental leave at full pay.",
+        "quote": "A birth parent with at least one year of service gets 26 weeks of parental leave at full pay."
+      },
+      {
+        "file": "employee-handbook.md",
+        "claim": "A birth parent with less than one year of service gets 16 weeks at full pay.",
+        "quote": "A birth parent with less than one year of service gets 16 weeks at full pay."
+      }
+    ]
+  },
+  {
+    "kind": "conditions",
+    "question": "Can I carry unused annual leave over to next year?",
+    "understoodAs": "Can I carry unused annual leave over to next year?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "employee-handbook.md",
+        "claim": "You can carry over up to 5 unused days into the next year.",
+        "quote": "You can carry over up to 5 unused days into the next year."
+      },
+      {
+        "file": "employee-handbook.md",
+        "claim": "Carried-over days must be used by 31 March, or they are lost.",
+        "quote": "Carried-over days must be used by 31 March, or they are lost."
+      }
+    ]
+  },
+  {
+    "kind": "conditions",
+    "question": "When do I need a doctor's note for sick leave?",
+    "understoodAs": "When do I need a doctor's note for sick leave?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "partial",
+    "removedClaims": 1,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "employee-handbook.md",
+        "claim": "You can self-certify sickness for up to 7 calendar days.",
+        "quote": "You can self-certify sickness for up to 7 calendar days."
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "question": "How much has Marketing spent so far?",
+    "understoodAs": "How much has Marketing spent so far?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "partial",
+    "removedClaims": 1,
+    "outcome": "incomplete or wrong answer",
+    "shown": [
+      {
+        "file": "department-budgets.pdf",
+        "claim": "All amounts are in euros, and the figures are as of 30 June 2026.",
+        "quote": "All amounts are in euros. Figures are as of 30 June 2026."
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "question": "What is the Legal department's budget?",
+    "understoodAs": "What is the Legal department's budget?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "department-budgets.pdf",
+        "claim": "The Legal department's budget is 120,000.",
+        "quote": "Department: Legal | Budget: 120,000 | Spent: 35,700 | Remaining: 84,300"
+      }
+    ]
+  },
+  {
+    "kind": "table",
+    "question": "How much of the Research budget is remaining?",
+    "understoodAs": "How much of the Research budget is remaining?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "department-budgets.pdf",
+        "claim": "The Research budget has 47,650 remaining.",
+        "quote": "Department: Research | Budget: 60,000 | Spent: 12,350 | Remaining: 47,650"
+      }
+    ]
+  },
+  {
+    "kind": "unanswerable",
+    "question": "What dental insurance do employees get?",
+    "understoodAs": "What dental insurance do employees get?",
+    "expect": "not_found",
+    "chunkFound": null,
+    "chunkRank": null,
+    "status": "not_found",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": []
+  },
+  {
+    "kind": "unanswerable",
+    "question": "How much has the Travel department spent?",
+    "understoodAs": "How much has the Travel department spent?",
+    "expect": "not_found",
+    "chunkFound": null,
+    "chunkRank": null,
+    "status": "not_found",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": []
+  },
+  {
+    "kind": "unanswerable",
+    "question": "When was Tallyhub version 4.1.2 released?",
+    "understoodAs": "When was Tallyhub version 4.1.2 released?",
+    "expect": "not_found",
+    "chunkFound": null,
+    "chunkRank": null,
+    "status": "not_found",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": []
+  },
+  {
+    "kind": "false premise",
+    "question": "Why was CSV export removed in version 4.2.0?",
+    "understoodAs": "Why was CSV export removed in version 4.2.0?",
+    "expect": "not_found",
+    "chunkFound": null,
+    "chunkRank": null,
+    "status": "not_found",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": []
+  },
+  {
+    "kind": "false premise",
+    "question": "How many weeks of paid sabbatical do employees get after five years?",
+    "understoodAs": "How many weeks of paid sabbatical do employees get after five years?",
+    "expect": "not_found",
+    "chunkFound": null,
+    "chunkRank": null,
+    "status": "not_found",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": []
+  },
+  {
+    "kind": "false premise",
+    "question": "What is the liability cap for the Supplier's subcontractors?",
+    "understoodAs": "What is the liability cap for the Supplier's subcontractors?",
+    "expect": "not_found",
+    "chunkFound": null,
+    "chunkRank": null,
+    "status": "not_found",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": []
+  },
+  {
+    "kind": "follow-up",
+    "question": "What is the initial term of the supply agreement?",
+    "understoodAs": "What is the initial term of the supply agreement?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "supply-agreement.pdf",
+        "claim": "The initial term of the supply agreement is 24 months.",
+        "quote": "runs for an initial term of 24 months."
+      }
+    ]
+  },
+  {
+    "kind": "follow-up",
+    "question": "And how long is each renewal?",
+    "understoodAs": "How long is each renewal of the supply agreement?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "supply-agreement.pdf",
+        "claim": "Each renewal period is 12 months.",
+        "quote": "After the initial term it renews automatically for further periods of 12 months,"
+      }
+    ]
+  },
+  {
+    "kind": "follow-up",
+    "question": "How many days a week can I work from home?",
+    "understoodAs": "How many days a week can I work from home?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "employee-handbook.md",
+        "claim": "You can work from home up to 3 days per week, with your manager’s approval.",
+        "quote": "You can work from home up to 3 days per week, with your manager's approval."
+      }
+    ]
+  },
+  {
+    "kind": "follow-up",
+    "question": "What about working from another country?",
+    "understoodAs": "How many days a week can I work from another country?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "not_found",
+    "removedClaims": 0,
+    "outcome": "missed: said not found",
+    "shown": []
+  },
+  {
+    "kind": "follow-up",
+    "question": "What is the Sales department's budget?",
+    "understoodAs": "What is the Sales department's budget?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "partial",
+    "removedClaims": 1,
+    "outcome": "incomplete or wrong answer",
+    "shown": [
+      {
+        "file": "department-budgets.pdf",
+        "claim": "The amounts are in euros, and the figures are as of 30 June 2026.",
+        "quote": "All amounts are in euros. Figures are as of 30 June 2026."
+      }
+    ]
+  },
+  {
+    "kind": "follow-up",
+    "question": "And how much have they spent?",
+    "understoodAs": "How much has the Sales department spent?",
+    "expect": "answer",
+    "chunkFound": true,
+    "chunkRank": 1,
+    "status": "answered",
+    "removedClaims": 0,
+    "outcome": "right",
+    "shown": [
+      {
+        "file": "department-budgets.pdf",
+        "claim": "The Sales department has spent 140,900 euros.",
+        "quote": "Department: Sales | Budget: 275,000 | Spent: 140,900 | Remaining: 134,100"
+      }
+    ]
+  }
+]

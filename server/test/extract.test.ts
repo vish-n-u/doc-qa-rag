@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import { chunkBlocks } from "../src/ingest/chunk.js";
+import { dropRepeatedPageEdges, extractPdf, MAX_PAGES } from "../src/ingest/extract-pdf.js";
+import { extractMarkdown, extractPlainText } from "../src/ingest/extract-text.js";
+import { cleanFilename, detectFileType } from "../src/ingest/filetype.js";
+import { makePdf, type PdfLine } from "./helpers/make-pdf.js";
+
+const encode = (text: string) => new TextEncoder().encode(text);
+
+// Every body line says which page it is on, so we can check page numbers exactly.
+function bodyLines(page: number, count: number): PdfLine[] {
+  return Array.from({ length: count }, (_, i) => ({
+    text: `Line ${i + 1} of this paragraph is printed on page ${page} of the handbook.`,
+    newParagraph: i % 5 === 0,
+  }));
+}
+
+describe("extractPdf", () => {
+  const pdf = makePdf([
+    [
+      { text: "Employee Handbook", size: 22 },
+      { text: "Time off", size: 16, newParagraph: true },
+      ...bodyLines(1, 30),
+    ],
+    [...bodyLines(2, 30), { text: "Invoice 4471 was paid in full on page 2.", newParagraph: true }],
+    [], // a page with no text, like a scan
+    [{ text: "Expenses", size: 16 }, ...bodyLines(4, 10)],
+  ]);
+
+  it("keeps page numbers, finds headings and reports pages without text", async () => {
+    const result = await extractPdf(pdf);
+    expect(result.pageCount).toBe(4);
+    expect(result.pagesWithoutText).toEqual([3]);
+    const headings = result.blocks.filter((b) => b.kind === "heading");
+    expect(headings.map((h) => [h.text, h.level, h.page])).toEqual([
+      ["Employee Handbook", 1, 1],
+      ["Time off", 2, 1],
+      ["Expenses", 2, 4],
+    ]);
+    for (const block of result.blocks.filter((b) => b.kind === "paragraph")) {
+      const pages = [...block.text.matchAll(/page (\d)/g)].map((m) => Number(m[1]));
+      expect(new Set(pages)).toEqual(new Set([block.page]));
+    }
+  });
+
+  it("gives every chunk the page range of the text inside it", async () => {
+    const chunks = chunkBlocks((await extractPdf(pdf)).blocks);
+    expect(chunks.length).toBeGreaterThan(2);
+    for (const chunk of chunks) {
+      for (const match of chunk.content.matchAll(/page (\d)/g)) {
+        const page = Number(match[1]);
+        expect(page).toBeGreaterThanOrEqual(chunk.pageStart!);
+        expect(page).toBeLessThanOrEqual(chunk.pageEnd!);
+      }
+    }
+    const invoice = chunks.find((c) => c.content.includes("Invoice 4471"))!;
+    expect(invoice.pageEnd).toBe(2);
+    expect(invoice.content.startsWith("Employee Handbook > Time off\n\n")).toBe(true);
+    const expenses = chunks.find((c) => c.heading === "Employee Handbook > Expenses")!;
+    expect(expenses).toMatchObject({ pageStart: 4, pageEnd: 4 });
+  });
+
+  it("refuses PDFs over the page limit", async () => {
+    const big = makePdf(Array.from({ length: MAX_PAGES + 1 }, () => [{ text: "x" }]));
+    await expect(extractPdf(big)).rejects.toMatchObject({ reason: "too_many_pages" });
+  });
+
+  it("drops a running header repeated at the top of every page", async () => {
+    const pages = [1, 2, 3, 4].map((n): PdfLine[] => [
+      { text: "Acme Handbook - Internal", size: 8 },
+      { text: `Section ${n}`, size: 16, newParagraph: true },
+      ...bodyLines(n, 3),
+    ]);
+    const { blocks } = await extractPdf(makePdf(pages));
+    const allText = blocks.map((b) => (b.kind === "table" ? b.title : b.text)).join("\n");
+    expect(allText).not.toContain("Acme Handbook");
+    expect(allText).toContain("Section 3");
+    expect(allText).toContain("printed on page 4");
+  });
+
+  it("reports a damaged PDF as unreadable", async () => {
+    await expect(extractPdf(encode("%PDF-1.4\nthis is not really a pdf"))).rejects.toMatchObject({
+      reason: "unreadable",
+    });
+  });
+});
+
+describe("text formats", () => {
+  it("reads Markdown headings and paragraphs, ignoring # inside code blocks", () => {
+    const md = "# Guide\n\nIntro text.\n\n## Setup\n\n```\n# not a heading\n```\n\nRun it.";
+    const { blocks } = extractMarkdown(encode(md));
+    expect(blocks.filter((b) => b.kind === "heading").map((b) => b.text)).toEqual(["Guide", "Setup"]);
+    expect(blocks.every((b) => b.page === null)).toBe(true);
+  });
+
+  it("splits plain text into paragraphs at blank lines", () => {
+    const { blocks } = extractPlainText(encode("\uFEFFFirst paragraph.\n\nSecond\nparagraph."));
+    expect(blocks.map((b) => (b.kind === "paragraph" ? b.text : b.kind))).toEqual(["First paragraph.", "Second\nparagraph."]);
+  });
+});
+
+describe("detectFileType", () => {
+  const pdf = makePdf([[{ text: "hello" }]]);
+
+  it("accepts files whose contents match their extension", async () => {
+    expect(await detectFileType(pdf, "report.PDF")).toBe("pdf");
+    expect(await detectFileType(encode("# Title"), "notes.md")).toBe("md");
+    expect(await detectFileType(encode("plain"), "notes.txt")).toBe("txt");
+  });
+
+  it("rejects a file whose contents don't match its name", async () => {
+    expect(await detectFileType(encode("just text"), "fake.pdf")).toBeNull();
+    expect(await detectFileType(pdf, "sneaky.txt")).toBeNull();
+    expect(await detectFileType(pdf, "report.docx")).toBeNull();
+  });
+
+  it("rejects binary data and unsupported extensions", async () => {
+    expect(await detectFileType(new Uint8Array([0x4d, 0x5a, 0x00, 0x01]), "notes.txt")).toBeNull();
+    expect(await detectFileType(encode("hello"), "script.exe")).toBeNull();
+  });
+});
+
+describe("cleanFilename", () => {
+  it("keeps only the file name, without folders or control characters", () => {
+    expect(cleanFilename("C:\\Users\\me\\Hand\u0000book.pdf")).toBe("Handbook.pdf");
+    expect(cleanFilename("../../etc/passwd")).toBe("passwd");
+    expect(cleanFilename("   ")).toBe("document");
+  });
+});
+
+describe("dropRepeatedPageEdges", () => {
+  const line = (text: string, y: number, cells = 1) => ({ text, y, cells });
+  const page = (n: number, extra: ReturnType<typeof line>[] = []) => ({
+    height: 800,
+    lines: [
+      line("Acme Handbook - Internal", 780),
+      line(`Body text that is different on page ${n} ${"x".repeat(n)}`, 400),
+      line(`Page ${n} of 5`, 30),
+      ...extra,
+    ],
+  });
+
+  it("drops headers and page-number footers that repeat on most pages", () => {
+    const kept = dropRepeatedPageEdges([1, 2, 3, 4, 5].map((n) => page(n)));
+    expect(kept.flat().map((l) => l.text)).toEqual([1, 2, 3, 4, 5].map((n) => `Body text that is different on page ${n} ${"x".repeat(n)}`));
+  });
+
+  it("keeps table rows, even when the column headings repeat at the top of every page", () => {
+    const pages = [1, 2, 3, 4].map((n) => page(n, [line("Item | Price | Date", 770, 3)]));
+    const kept = dropRepeatedPageEdges(pages);
+    expect(kept.flat().filter((l) => l.text === "Item | Price | Date")).toHaveLength(4);
+  });
+
+  it("keeps a line at the top of only a couple of pages", () => {
+    const pages = [1, 2, 3, 4, 5, 6].map((n) => ({
+      height: 800,
+      lines: [line(n <= 2 ? "Draft" : `Unique heading ${"y".repeat(n)}`, 780), line(`Body ${"z".repeat(n)}`, 400)],
+    }));
+    expect(dropRepeatedPageEdges(pages).flat().filter((l) => l.text === "Draft")).toHaveLength(2);
+  });
+
+  it("keeps everything in a short document (fewer than 3 pages)", () => {
+    const kept = dropRepeatedPageEdges([page(1), page(2)]);
+    expect(kept.flat()).toHaveLength(6);
+  });
+});

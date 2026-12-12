@@ -1,0 +1,117 @@
+# `docker compose up` starts everything. Open http://localhost:8080
+#
+#   proxy   Caddy: the only public entrance. /api/* goes to the API, everything else to the website.
+#   web     Next.js website
+#   api     Express API (includes sign-in)
+#   worker  background worker for processing documents
+#   migrate creates or updates the database tables, then exits
+#   db      Postgres with pgvector
+#
+# Only the proxy is published to your computer. The API and database are reachable
+# only from inside Docker's network, so nobody can skip Caddy and fake an IP address.
+
+x-server-image: &server-image
+  build: ./server
+  image: docqa-server
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: docqa
+      # Read by db/init/01-roles.sh the first time the database is created.
+      APP_OWNER_PASSWORD: ${APP_OWNER_PASSWORD:?set APP_OWNER_PASSWORD in .env}
+      APP_AUTH_PASSWORD: ${APP_AUTH_PASSWORD:?set APP_AUTH_PASSWORD in .env}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:?set APP_USER_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d docqa"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    <<: *server-image
+    command: ["npm", "run", "migrate", "--", "up"]
+    environment:
+      DATABASE_URL: postgres://app_owner:${APP_OWNER_PASSWORD}@db:5432/docqa
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *server-image
+    command: ["node", "dist/api/index.js"]
+    environment:
+      DATABASE_URL: postgres://app_user:${APP_USER_PASSWORD}@db:5432/docqa
+      AUTH_DATABASE_URL: postgres://app_auth:${APP_AUTH_PASSWORD}@db:5432/docqa
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
+      BETTER_AUTH_URL: ${PUBLIC_URL:-http://localhost:8080}
+      PORT: "4000"
+      # The API embeds questions and rewrites follow-ups. The key never reaches the browser.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-6-luna}
+      DAILY_SPEND_CAP_DOLLARS: ${DAILY_SPEND_CAP_DOLLARS:-5}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    <<: *server-image
+    command: ["node", "dist/worker/index.js"]
+    environment:
+      DATABASE_URL: postgres://app_user:${APP_USER_PASSWORD}@db:5432/docqa
+      # Never sent to the browser.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      # The worker reads scanned and table pages from pictures with the chat model.
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-6-luna}
+      DAILY_SPEND_CAP_DOLLARS: ${DAILY_SPEND_CAP_DOLLARS:-5}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - web
+      - api
+    restart: unless-stopped
+
+  # Tests. Not started by `docker compose up`. Run with:
+  #   docker compose --profile test run --rm test
+  # They use their own database (docqa_test), migrated first, so they never
+  # touch real data or compete with the running worker for jobs.
+  test:
+    build:
+      context: ./server
+      target: build
+    command: ["sh", "-c", "DATABASE_URL=$$MIGRATE_DATABASE_URL npm run migrate -- up && npm test"]
+    environment:
+      MIGRATE_DATABASE_URL: postgres://app_owner:${APP_OWNER_PASSWORD}@db:5432/docqa_test
+      DATABASE_URL: postgres://app_user:${APP_USER_PASSWORD}@db:5432/docqa_test
+      AUTH_DATABASE_URL: postgres://app_auth:${APP_AUTH_PASSWORD}@db:5432/docqa_test
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["test"]
+
+volumes:
+  pgdata:

@@ -1,0 +1,21 @@
+Tallyhub Release Notes
+
+Version 4.2.0 - released 14 May 2026
+
+New: export any report as a CSV file.
+New: dark mode for the dashboard.
+Fixed: users were logged out after 5 minutes of inactivity instead of 30 minutes.
+
+Version 4.1.3 - released 2 April 2026
+
+Security: password reset links now expire after 1 hour. Before this release they stayed valid for 24 hours.
+Fixed: totals in the monthly summary were rounded to whole numbers.
+
+Version 4.1.0 - released 10 February 2026
+
+New: invite up to 10 teammates per workspace on the Basic plan.
+Removed: the old PDF export, replaced by the new print view.
+
+Supported browsers
+
+Tallyhub supports the two most recent versions of Chrome, Firefox, Safari and Edge. Internet Explorer is not supported.

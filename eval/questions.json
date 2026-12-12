@@ -1,0 +1,56 @@
+{
+  "_about": "Each conversation is asked in its own chat, in order. For each question: 'expect' is 'answer' or 'not_found'. For answers, 'file' and 'chunkContains' say which chunk holds the answer (used to check search), and every 'answerIncludes' text must appear in the shown claims or quotes (case is ignored). Written before the first run and never changed to make a result pass.",
+  "conversations": [
+    { "kind": "simple fact", "questions": [
+      { "q": "How many days of annual leave do employees get?", "expect": "answer", "file": "employee-handbook.md", "chunkContains": "25 days of annual leave", "answerIncludes": ["25"] } ] },
+    { "kind": "simple fact", "questions": [
+      { "q": "What are the core working hours?", "expect": "answer", "file": "employee-handbook.md", "chunkContains": "core hours are 10:00 to 15:00", "answerIncludes": ["10:00", "15:00"] } ] },
+    { "kind": "simple fact", "questions": [
+      { "q": "When does the supply agreement start?", "expect": "answer", "file": "supply-agreement.pdf", "chunkContains": "1 February 2026", "answerIncludes": ["1 February 2026"] } ] },
+    { "kind": "simple fact", "questions": [
+      { "q": "What new features came in Tallyhub 4.2.0?", "expect": "answer", "file": "release-notes.txt", "chunkContains": "CSV file", "answerIncludes": ["CSV", "dark mode"] } ] },
+    { "kind": "simple fact", "questions": [
+      { "q": "Which country's law governs the supply agreement?", "expect": "answer", "file": "supply-agreement.pdf", "chunkContains": "laws of Norway", "answerIncludes": ["Norway"] } ] },
+    { "kind": "exact number", "questions": [
+      { "q": "What is the liability cap in the supply agreement?", "expect": "answer", "file": "supply-agreement.pdf", "chunkContains": "250,000 euros", "answerIncludes": ["250,000"] } ] },
+    { "kind": "exact number", "questions": [
+      { "q": "What interest is charged on late payments under the supply agreement?", "expect": "answer", "file": "supply-agreement.pdf", "chunkContains": "1.5% per month", "answerIncludes": ["1.5%"] } ] },
+    { "kind": "exact number", "questions": [
+      { "q": "How long do password reset links stay valid now?", "expect": "answer", "file": "release-notes.txt", "chunkContains": "expire after 1 hour", "answerIncludes": ["1 hour"] } ] },
+    { "kind": "exact number", "questions": [
+      { "q": "What is the daily meal allowance when travelling for work?", "expect": "answer", "file": "employee-handbook.md", "chunkContains": "45 euros per day", "answerIncludes": ["45"] } ] },
+    { "kind": "conditions", "questions": [
+      { "q": "How much parental leave does a birth parent get?", "expect": "answer", "file": "employee-handbook.md", "chunkContains": "26 weeks", "answerIncludes": ["26 weeks", "16 weeks"] } ] },
+    { "kind": "conditions", "questions": [
+      { "q": "Can I carry unused annual leave over to next year?", "expect": "answer", "file": "employee-handbook.md", "chunkContains": "carry over up to 5", "answerIncludes": ["5", "31 March"] } ] },
+    { "kind": "conditions", "questions": [
+      { "q": "When do I need a doctor's note for sick leave?", "expect": "answer", "file": "employee-handbook.md", "chunkContains": "self-certify", "answerIncludes": ["7"] } ] },
+    { "kind": "table", "questions": [
+      { "q": "How much has Marketing spent so far?", "expect": "answer", "file": "department-budgets.pdf", "chunkContains": "198,250", "answerIncludes": ["198,250"] } ] },
+    { "kind": "table", "questions": [
+      { "q": "What is the Legal department's budget?", "expect": "answer", "file": "department-budgets.pdf", "chunkContains": "35,700", "answerIncludes": ["120,000"] } ] },
+    { "kind": "table", "questions": [
+      { "q": "How much of the Research budget is remaining?", "expect": "answer", "file": "department-budgets.pdf", "chunkContains": "47,650", "answerIncludes": ["47,650"] } ] },
+    { "kind": "unanswerable", "questions": [
+      { "q": "What dental insurance do employees get?", "expect": "not_found" } ] },
+    { "kind": "unanswerable", "questions": [
+      { "q": "How much has the Travel department spent?", "expect": "not_found" } ] },
+    { "kind": "unanswerable", "questions": [
+      { "q": "When was Tallyhub version 4.1.2 released?", "expect": "not_found" } ] },
+    { "kind": "false premise", "questions": [
+      { "q": "Why was CSV export removed in version 4.2.0?", "expect": "not_found" } ] },
+    { "kind": "false premise", "questions": [
+      { "q": "How many weeks of paid sabbatical do employees get after five years?", "expect": "not_found" } ] },
+    { "kind": "false premise", "questions": [
+      { "q": "What is the liability cap for the Supplier's subcontractors?", "expect": "not_found" } ] },
+    { "kind": "follow-up", "questions": [
+      { "q": "What is the initial term of the supply agreement?", "expect": "answer", "file": "supply-agreement.pdf", "chunkContains": "24 months", "answerIncludes": ["24 months"] },
+      { "q": "And how long is each renewal?", "expect": "answer", "file": "supply-agreement.pdf", "chunkContains": "12 months", "answerIncludes": ["12 months"] } ] },
+    { "kind": "follow-up", "questions": [
+      { "q": "How many days a week can I work from home?", "expect": "answer", "file": "employee-handbook.md", "chunkContains": "up to 3 days per week", "answerIncludes": ["3 days"] },
+      { "q": "What about working from another country?", "expect": "answer", "file": "employee-handbook.md", "chunkContains": "20 working days", "answerIncludes": ["20 working days"] } ] },
+    { "kind": "follow-up", "questions": [
+      { "q": "What is the Sales department's budget?", "expect": "answer", "file": "department-budgets.pdf", "chunkContains": "140,900", "answerIncludes": ["275,000"] },
+      { "q": "And how much have they spent?", "expect": "answer", "file": "department-budgets.pdf", "chunkContains": "140,900", "answerIncludes": ["140,900"] } ] }
+  ]
+}

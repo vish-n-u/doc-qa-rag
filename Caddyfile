@@ -1,0 +1,17 @@
+# The single entrance to the app. Locally it listens on port 80 inside Docker,
+# published as http://localhost:8080.
+#
+# To deploy later, replace ":80" with your domain (e.g. docs.example.com) and
+# publish ports 80 and 443. Caddy then gets an HTTPS certificate by itself.
+#
+# Caddy sets X-Forwarded-For to the visitor's real address and ignores any value
+# the visitor sends, so the API's rate limits can't be fooled.
+:80 {
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
