@@ -3,7 +3,7 @@
 Files for testing Verbatim by hand. Everything in them is made up. To recreate them:
 
 ```powershell
-docker compose --profile test run --rm --no-deps -v ./eval:/eval test node /eval/manual/make-edge-pdfs.mjs
+docker compose --profile test run --rm --no-deps -v ./eval:/eval test node /eval/manual/make-edge-pdfs.ts
 ```
 
 | File | What it is |

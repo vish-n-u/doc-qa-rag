@@ -1,51 +1,68 @@
 // Generates the manual edge-case test files in eval/manual. Run inside the test
 // image (it has Node 22 and @napi-rs/canvas for the scanned page):
-//   docker compose --profile test run --rm --no-deps -v ./eval:/eval test node /eval/manual/make-edge-pdfs.mjs
+//   docker compose --profile test run --rm --no-deps -v ./eval:/eval test node /eval/manual/make-edge-pdfs.ts
+// An optional argument writes the files to another folder instead.
 // All content is made up. See edge-case-questions.md for what each part tests.
 import { writeFileSync } from "node:fs";
 import { createCanvas, GlobalFonts } from "/app/node_modules/@napi-rs/canvas/index.js";
 
-const OUT = "/eval/manual";
+const OUT = process.argv[2] ?? "/eval/manual";
 // The container has no system fonts; PDF.js ships this one.
 GlobalFonts.registerFromPath("/app/node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf", "Liberation");
+
+type PdfImage = { name: string; jpeg: Buffer; w: number; h: number };
+type Page = { ops: string[]; images: PdfImage[]; scan?: boolean; blank?: boolean };
+type Part = string | Buffer;
+type ObjectBody = () => Part | Part[];
+
+// Picks list[i], so array lookups stay typed as T.
+function pick<T>(list: readonly T[], i: number): T {
+  const item = list[i];
+  if (item === undefined) throw new Error(`no item at ${i}`);
+  return item;
+}
 
 // ---------------------------------------------------------------------------
 // A tiny PDF writer: text in Helvetica / Helvetica-Bold, and JPEG images.
 // ---------------------------------------------------------------------------
 class Pdf {
-  constructor(runningHeader) {
-    this.pages = []; // { ops: string[], images: {name, jpeg, w, h}[] }
+  pages: Page[] = [];
+  page!: Page;
+  y!: number;
+  runningHeader: string | null;
+
+  constructor(runningHeader: string | null) {
     this.runningHeader = runningHeader;
     this.newPage();
   }
-  newPage() {
+  newPage(): void {
     this.page = { ops: [], images: [] };
     this.pages.push(this.page);
     this.y = 735;
     if (this.runningHeader) this.text(72, 765, this.runningHeader, 8, false);
   }
-  text(x, y, str, size, bold) {
+  text(x: number, y: number, str: string, size: number, bold: boolean): void {
     const esc = str.replace(/[\\()]/g, (c) => `\\${c}`);
     this.page.ops.push(`BT /${bold ? "F2" : "F1"} ${size} Tf ${x} ${y.toFixed(1)} Td (${esc}) Tj ET`);
   }
-  room(height) {
+  room(height: number): void {
     if (this.y - height < 72) this.newPage();
   }
-  heading(str, size = 16) {
+  heading(str: string, size = 16): void {
     this.room(size * 3);
     this.y -= size * 1.6;
     this.text(72, this.y, str, size, true);
     this.y -= size * 0.5;
   }
   // A heading at body size, marked only by bold or capitals.
-  bodyHeading(str, bold) {
+  bodyHeading(str: string, bold: boolean): void {
     this.room(30);
     this.y -= 22;
     this.text(72, this.y, str, 11, bold);
   }
-  para(str, size = 11) {
+  para(str: string, size = 11): void {
     const maxChars = Math.floor(468 / (size * 0.52));
-    const lines = [];
+    const lines: string[] = [];
     let line = "";
     for (const word of str.split(/\s+/)) {
       if ((line + " " + word).trim().length > maxChars) {
@@ -61,33 +78,36 @@ class Pdf {
       this.text(72, this.y, l, size, false);
     }
   }
-  row(cells, xs, bold = false) {
+  row(cells: string[], xs: number[], bold = false): void {
     this.room(16);
     this.y -= 15;
-    cells.forEach((c, i) => this.text(xs[i], this.y, c, 10, bold));
+    cells.forEach((c, i) => this.text(pick(xs, i), this.y, c, 10, bold));
   }
-  image(jpeg, w, h) {
+  image(jpeg: Buffer, w: number, h: number): void {
     const name = `Im${this.page.images.length + 1}`;
     this.page.images.push({ name, jpeg, w, h });
     this.page.ops.push(`q 612 0 0 792 0 0 cm /${name} Do Q`);
   }
-  build() {
+  build(): Buffer {
     const total = this.pages.length;
-    const chunks = [];
-    const offsets = [];
+    const chunks: Buffer[] = [];
+    const offsets: number[] = [];
     let length = 0;
-    const push = (data) => {
+    const push = (data: Part): void => {
       const buf = typeof data === "string" ? Buffer.from(data, "latin1") : data;
       chunks.push(buf);
       length += buf.length;
     };
-    const objects = []; // index -> builder
-    const add = (fn) => objects.push(fn) && objects.length; // returns object number
+    const objects: (ObjectBody | null)[] = []; // index -> builder
+    const add = (fn: ObjectBody | null): number => {
+      objects.push(fn);
+      return objects.length; // the object number
+    };
     const catalog = add(null);
     const pagesObj = add(null);
     const f1 = add(() => "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
     const f2 = add(() => "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
-    const kids = [];
+    const kids: string[] = [];
     this.pages.forEach((p, i) => {
       // Page number footer, except on scanned pages (a scan has no text layer).
       if (!p.scan && !p.blank) {
@@ -103,7 +123,7 @@ class Pdf {
       );
       const stream = p.ops.join("\n");
       const content = add(() => `<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}\nendstream`);
-      const xobjects = p.images.map((img, k) => `/${img.name} ${imgNums[k]} 0 R`).join(" ");
+      const xobjects = p.images.map((img, k) => `/${img.name} ${pick(imgNums, k)} 0 R`).join(" ");
       const page = add(
         () =>
           `<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >>${
@@ -117,6 +137,7 @@ class Pdf {
 
     push("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
     objects.forEach((fn, i) => {
+      if (!fn) throw new Error(`object ${i + 1} was never filled in`);
       offsets[i] = length;
       push(`${i + 1} 0 obj\n`);
       const body = fn();
@@ -131,8 +152,10 @@ class Pdf {
   }
 }
 
+type ScanLine = { text: string; big?: boolean };
+
 // A scanned page: an image of text, slightly rotated and greyish, with no text layer.
-function scannedPage(pdf, lines) {
+function scannedPage(pdf: Pdf, lines: ScanLine[]): void {
   const w = 1275;
   const h = 1650;
   const canvas = createCanvas(w, h);
@@ -166,7 +189,7 @@ function scannedPage(pdf, lines) {
 // ---------------------------------------------------------------------------
 // The operations manual. `v` = 1 or 2; version 2 changes a few facts.
 // ---------------------------------------------------------------------------
-function manual(v) {
+function manual(v: 1 | 2): Buffer {
   const pdf = new Pdf("Harbourline Group - Operations Manual 2026 - Internal");
   const leaveDays = v === 1 ? "27" : "28";
   const invoice4471 = v === 1 ? "12,480.00" : "13,105.50";
@@ -181,7 +204,7 @@ function manual(v) {
   // Contents page: lots of section names and page numbers that shouldn't be mistaken for answers.
   pdf.newPage();
   pdf.heading("Contents", 18);
-  const contents = [
+  const contents: [string, string][] = [
     ["1. Company overview", "3"],
     ["2. Leave and time off", "4"],
     ["3. Working hours and overtime", "6"],
@@ -267,23 +290,18 @@ function manual(v) {
   pdf.row(["Invoice", "Supplier", "Amount (EUR)", "Due date"], xs, true);
   const suppliers = ["Brightmoor Cleaning", "Delta Lift Service", "Kroon Security", "Veldman Office Supplies", "Noord Waste Services", "Pieters Electrical"];
   const months = ["January", "February", "March", "April", "May", "June"];
-  let rowsOnPage = 0;
   for (let n = 4400; n <= 4599; n++) {
     if (n === 4472) continue; // deliberately missing: questions about it must get "not found"
-    let supplier = suppliers[n % suppliers.length];
+    let supplier = pick(suppliers, n % suppliers.length);
     let amount = `${(1000 + ((n * 7919) % 9000)).toLocaleString("en-US")}.${String(n % 100).padStart(2, "0")}`;
-    let due = `${(n % 27) + 1} ${months[n % months.length]} 2026`;
+    let due = `${(n % 27) + 1} ${pick(months, n % months.length)} 2026`;
     if (n === 4471) {
       supplier = "Brightmoor Cleaning";
       amount = invoice4471;
       due = "15 March 2026";
     }
-    if (pdf.y - 16 < 72) {
-      pdf.newPage();
-      rowsOnPage = 0;
-    }
+    if (pdf.y - 16 < 72) pdf.newPage();
     pdf.row([String(n), supplier, amount, due], xs);
-    rowsOnPage++;
   }
 
   pdf.newPage();
@@ -327,9 +345,10 @@ function manual(v) {
   pdf.para("Harbourline operates the following 150 sites.");
   const cities = ["Rotterdam", "Delft", "Utrecht", "Leiden", "Gouda", "Breda", "Dordrecht", "Schiedam"];
   const areas = ["North", "South", "East", "West", "Centre", "Harbour"];
+  const managers = ["J. Visser", "K. Bakker", "P. Smit", "D. Meijer", "E. de Vries", "T. Mulder"];
   for (let i = 1; i <= 150; i++) {
     pdf.para(
-      `Site ${i}: ${cities[i % cities.length]} ${areas[i % areas.length]}. Site manager: ${["J. Visser", "K. Bakker", "P. Smit", "D. Meijer", "E. de Vries", "T. Mulder"][i % 6]}. Staff on site: ${8 + ((i * 13) % 30)}. Services: ${
+      `Site ${i}: ${pick(cities, i % cities.length)} ${pick(areas, i % areas.length)}. Site manager: ${pick(managers, i % 6)}. Staff on site: ${8 + ((i * 13) % 30)}. Services: ${
         i % 3 === 0 ? "cleaning and security" : i % 3 === 1 ? "cleaning" : "maintenance and cleaning"
       }.`,
     );
@@ -338,7 +357,7 @@ function manual(v) {
   return pdf.build();
 }
 
-function tooManyPages() {
+function tooManyPages(): Buffer {
   const pdf = new Pdf(null);
   for (let i = 1; i <= 301; i++) {
     pdf.text(72, 700, `This is page ${i} of a file that is too long to upload.`, 12, false);
