@@ -132,6 +132,44 @@ Before changing it, we scored 12 fixed claims 8 times each with the real model: 
 
 Search was never the problem, so there's no case for adding a reranker (see CLAUDE.md).
 
+## Decisions and trade-offs
+
+Each of these gives something up. In every case we chose what keeps answers correct and documents private.
+
+- **A wrong answer is worse than no answer.** Every claim must carry an exact quote that passes a check in code and a meaning check by a second model call. *Cost:* the app sometimes leaves out a fact that was correct (see the evaluation above), and says "part of the answer couldn't be verified". We accept a missing fact over a made-up one.
+- **No streaming.** The answer appears only after every check has passed, with "Checking sources..." in the meantime. *Cost:* a wait of several seconds, where streaming would show text at once. But streaming would show sentences we later have to take back.
+- **The quote check is done in code, not by a model.** A model can be talked into agreeing; a string comparison can't. Only spacing and line breaks are ignored, and numbers must match exactly. *Cost:* a quote that is correct but slightly reworded by the model is rejected.
+- **Hybrid search: meaning plus words.** Meaning search finds "time off for my baby" in a section called "family leave". Word search finds "Invoice 4471", where meaning search is weak. *Cost:* two searches per question and a merge step, which is small.
+- **Exact vector search, no approximate index.** An approximate index combined with a per-user filter can silently miss the right passage. *Cost:* search gets slower as one user's documents grow. That's fine at 300 pages per file. A user with many thousands of documents would need a different design.
+- **One Postgres for everything.** Files, chunks, embeddings, chats and the job queue live in one database, so deleting a document is one transaction and nothing is left behind. Row-level security covers all of it. *Cost:* no separate file storage or vector database. That's fine at this size, but a large deployment would want files moved out.
+- **Two locks on privacy.** Our code filters by the signed-in user, and Postgres row-level security enforces the same rule again. *Cost:* every query runs inside a transaction that sets the current user, which is more code.
+- **Table and scan pages are read by the chat model from page images.** That's the only way to get a scanned page or a complicated table right. Every number the model writes is checked against the PDF's own text, and scans are labelled "unverified scan". *Cost:* slower and more expensive processing. At most 30 pages per document are read this way.
+- **Old versions leave search the moment a replacement is confirmed**, even before the new one is ready. *Cost:* for a minute or two, that document can't answer questions at all. That's better than an out-of-date answer.
+- **Follow-ups are rewritten using earlier questions only, never earlier answers.** An earlier answer may come from a version that has since been replaced. *Cost:* a rewrite sometimes narrows the question (see Known gaps), so the page shows "Understood as: ...".
+- **No RAG framework.** The whole pipeline is plain TypeScript we can read and explain, with no hidden prompts or retries.
+
+## What we chose not to build, and why
+
+| Not built | Why |
+|---|---|
+| Reranker | 30 chunks fit easily in the chat model, and search found the right passage at rank 1 for every answerable eval question. A reranker would also be one more outside service that sees private documents. We'd add it only if the right passage were found but ignored. |
+| Excel and image uploads | Spreadsheets need their own handling to quote cells reliably, and standalone images would all be "unverified scans". Better to do PDF, Word and text well. |
+| Teams and sharing | Every privacy rule assumes one owner per document. Sharing touches all of them and needs its own design and tests. |
+| Connectors (Google Drive, email, etc.) | Each one is another way private data comes in and another outside service. Upload is enough for a first version. |
+| Web search and agents | The answer must come from your documents only. Web results couldn't be quoted against your files, and tools would give a malicious document something to misuse. |
+| Comparing versions, calculations across documents | Both create new numbers that don't appear in any quote, so our checks couldn't verify them. |
+| Email verification and password reset | Left out to keep sign-up simple for the take-home. Needed before a real launch (see Known gaps). |
+
+## Biggest risks
+
+1. **The meaning check is a model too.** The code checks that the quote exists and that its numbers match, but whether a quote fully *supports* a claim is judged by a second model call. In our tests it never passed a made-up claim, but it could still pass a subtly wrong one. This is the main way a wrong answer could get through.
+2. **People may trust a partial answer.** When part of an answer is removed, the app says so, but a hurried reader may miss the notice and the condition or exception that was removed with it.
+3. **Malicious documents.** Half of users' documents were written by someone else. Document text is marked as untrusted, the model has no tools, and output is plain text. A test checks that "ignore your instructions" changes nothing. But prompt injection has no complete fix: a clever document could still push the model toward a misleading claim, as long as that claim matches a real quote in the same document.
+4. **Tables and scans read from images.** Numbers from table pages are checked against the PDF's text, but a number can be put in the wrong row or column and still pass. Scans can't be checked at all. Both are labelled, but labels can be ignored.
+5. **Everything goes to OpenAI.** Document text is sent to OpenAI for embeddings, page images and answers, with `store: false`, under OpenAI's own data policies. Some users and companies won't accept that. Running a local model would mean a full re-evaluation.
+6. **Cost and abuse.** Anyone can sign up, and we pay for every question and upload. There are per-user limits, sign-up rate limits and a daily cap for the whole app. But once someone reaches the cap, the app stops answering for everyone until the next day.
+7. **Single-machine setup.** One Postgres, one worker and no backups configured. It's fine to review and demo, but it isn't production hosting yet.
+
 ## Known gaps
 
 - **Follow-up rewriting can narrow a question.** For example, "How much leave do employees get?" asked after a question about a baby can be understood as "parental leave" only. The page shows "Understood as: ..." so you can see it and rephrase.
@@ -144,3 +182,11 @@ Search was never the problem, so there's no case for adding a reranker (see CLAU
 ## Deploying later
 
 All settings come from environment variables, nothing hardcodes `localhost`, and the browser reaches the API through the same address as the website. To deploy, set `PUBLIC_URL` to your address, replace `:80` in the `Caddyfile` with your domain, and publish ports 80 and 443; Caddy then gets an HTTPS certificate by itself.
+
+## AI setup
+
+This app was built with Claude Code, as the brief expects.
+
+- **[CLAUDE.md](CLAUDE.md)** is the main prompt: what we're building, the rules that must never be broken (privacy, quotes, deletion, old versions, secrets), the stack, how uploading and answering work, what not to build, and the build order. Claude worked one step at a time and stopped after each so I could test it by hand.
+- **[AI_MISTAKES.md](AI_MISTAKES.md)** lists the places the AI was wrong, how each was caught and the fix. One example: a message written in Step 2 said scanned pages "can't be searched yet". Step 5 made scans readable, but the message was never updated. I caught it while testing a 25-page edge-case PDF by hand.
+- **Commit history:** version control was only started at the end of the build. The first commit holds the whole app up to that point, and every change after it has its own commit.
