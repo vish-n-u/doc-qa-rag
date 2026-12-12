@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage, type DocumentSummary } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { errorMessage, fileSize, shortDate, type DocumentSummary } from "@/lib/api";
 
 const ACCEPT = ".pdf,.docx,.txt,.md";
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -181,9 +181,26 @@ export function Documents({ onReadyCount }: { onReadyCount?: (ready: number) => 
         {documents === null ? (
           <p className="text-sm text-slate-500">Loading...</p>
         ) : documents.length === 0 ? (
-          <div className="card p-10 text-center">
+          <div className="card p-6 sm:p-8">
             <p className="font-serif text-lg text-slate-900">No documents yet</p>
-            <p className="mt-1 text-sm text-slate-500">Upload your first file above. It takes a minute or so to process.</p>
+            <p className="mt-1 text-sm text-slate-500">Here&apos;s how Verbatim works:</p>
+            <ol className="mt-5 grid gap-4 sm:grid-cols-3">
+              {[
+                ["Upload", "Add a contract, policy, manual or report above. Only you can see it."],
+                ["Ask", "Ask a question in plain words, like you would ask a colleague."],
+                ["Check", "Every statement comes with the exact quote and page it came from."],
+              ].map(([title, text], i) => (
+                <li key={title} className="flex gap-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand">
+                    {i + 1}
+                  </span>
+                  <span>
+                    <span className="block font-medium text-slate-900">{title}</span>
+                    <span className="text-sm text-slate-500">{text}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
           </div>
         ) : (
           <ul className="card divide-y divide-slate-100">
@@ -205,6 +222,14 @@ export function Documents({ onReadyCount }: { onReadyCount?: (ready: number) => 
   );
 }
 
+// Colours for the small file-type tile.
+const typeStyles: Record<DocumentSummary["fileType"], string> = {
+  pdf: "bg-red-50 text-red-700",
+  docx: "bg-blue-50 text-blue-700",
+  txt: "bg-slate-100 text-slate-600",
+  md: "bg-emerald-50 text-emerald-700",
+};
+
 function DocumentRow(props: {
   doc: DocumentSummary;
   busy: boolean;
@@ -215,12 +240,19 @@ function DocumentRow(props: {
 }) {
   const { doc, busy } = props;
   const replaceInput = useRef<HTMLInputElement>(null);
+  // "12 pages · 1.2 MB · Uploaded 12 Dec 2026 · Version 2"
+  const details = [
+    doc.pageCount !== null && `${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"}`,
+    fileSize(doc.sizeBytes),
+    `Uploaded ${shortDate(doc.createdAt)}`,
+    doc.version > 1 && `Version ${doc.version}`,
+  ].filter(Boolean);
 
   return (
-    <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+    <li className="flex items-start justify-between gap-3 p-4 sm:p-5">
       <div className="flex min-w-0 gap-3">
         <span
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[0.65rem] font-semibold text-slate-600"
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[0.65rem] font-semibold ${typeStyles[doc.fileType]}`}
           aria-hidden
         >
           {doc.fileType.toUpperCase()}
@@ -236,11 +268,13 @@ function DocumentRow(props: {
             )}
             <StatusBadge status={doc.status} />
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {doc.version > 1 && `Version ${doc.version} · `}
-            {doc.pageCount !== null && `${doc.pageCount} pages · `}
-            {doc.status === "ready" ? `${doc.chunkCount} passages` : `Uploaded ${new Date(doc.createdAt).toLocaleDateString()}`}
-          </p>
+          <p className="mt-0.5 text-xs text-slate-500">{details.join(" · ")}</p>
+          {doc.status === "processing" && (
+            <p className="mt-2 text-sm text-slate-500">
+              Reading the file and preparing it for questions. This usually takes a minute or two, longer for big
+              files with tables or scans.
+            </p>
+          )}
           {doc.status === "failed" && doc.errorMessage && <p className="mt-2 text-sm text-red-700">{doc.errorMessage}</p>}
           {doc.status === "failed" && doc.hasOlderVersion && (
             <p className="mt-1 text-sm text-slate-600">
@@ -258,7 +292,8 @@ function DocumentRow(props: {
         </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        {/* A failed file's way forward stays in plain sight; the rest is in the menu. */}
         {doc.status === "failed" && (
           <button className="btn btn-secondary btn-sm" disabled={busy} onClick={props.onRetry}>
             Retry
@@ -269,30 +304,99 @@ function DocumentRow(props: {
             Restore old version
           </button>
         )}
-        {doc.status !== "processing" && (
-          <>
-            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => replaceInput.current?.click()}>
-              New version
-            </button>
-            <input
-              ref={replaceInput}
-              type="file"
-              accept={ACCEPT}
-              className="hidden"
-              aria-label={`New version of ${doc.filename}`}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) props.onReplace(file);
-              }}
-            />
-          </>
-        )}
-        <button className="btn btn-danger btn-sm" disabled={busy} onClick={props.onDelete}>
-          Delete
-        </button>
+        <input
+          ref={replaceInput}
+          type="file"
+          accept={ACCEPT}
+          className="hidden"
+          aria-label={`New version of ${doc.filename}`}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) props.onReplace(file);
+          }}
+        />
+        <RowMenu label={`Actions for ${doc.filename}`} disabled={busy}>
+          {doc.status === "ready" && <MenuLink href={`/documents/${doc.id}`}>View text</MenuLink>}
+          {/* A file still processing can't be replaced yet (the server refuses too). */}
+          {doc.status !== "processing" && (
+            <MenuButton onClick={() => replaceInput.current?.click()}>Upload new version</MenuButton>
+          )}
+          <MenuButton danger onClick={props.onDelete}>
+            Delete
+          </MenuButton>
+        </RowMenu>
       </div>
     </li>
+  );
+}
+
+// The "⋯" menu on each row. Closes on a click outside, on Escape, and after
+// choosing an item.
+function RowMenu({ label, disabled, children }: { label: string; disabled: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onClick = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <circle cx="5" cy="12" r="1.8" />
+          <circle cx="12" cy="12" r="1.8" />
+          <circle cx="19" cy="12" r="1.8" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 z-10 mt-1 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+          onClick={() => setOpen(false)}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const menuItem = "block w-full px-4 py-2 text-left text-sm hover:bg-slate-50";
+
+function MenuButton({ onClick, danger, children }: { onClick: () => void; danger?: boolean; children: ReactNode }) {
+  return (
+    <button role="menuitem" className={`${menuItem} ${danger ? "text-red-700" : "text-slate-800"}`} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+function MenuLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link role="menuitem" className={`${menuItem} text-slate-800`} href={href}>
+      {children}
+    </Link>
   );
 }
 

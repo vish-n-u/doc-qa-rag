@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useChats } from "@/components/AppShell";
-import { errorMessage, flagWarnings, pageLabel, type DocumentSummary } from "@/lib/api";
+import { errorMessage, flagWarnings, lastHeading, pageLabel, rememberQuote, type DocumentSummary } from "@/lib/api";
 
 type Claim = {
   claim: string;
@@ -41,12 +41,13 @@ type SavedQuestion = {
   claims: Claim[];
 };
 
-// Where the quote is: page and section. The section is shown because the
-// meaning check may use it to tell what a quote is about.
+// Where the quote is: page and section ("Page 13 · Travel update"). The
+// section is shown because the meaning check may use it to tell what a quote
+// is about. The full heading path appears on hover.
 function where(claim: Claim): string {
-  const section = claim.heading ? `section "${claim.heading}"` : "";
+  const section = claim.heading ? lastHeading(claim.heading) : "";
   if (claim.pageStart === null) return section;
-  return [pageLabel(claim.pageStart, claim.pageEnd), section].filter(Boolean).join(", ");
+  return [pageLabel(claim.pageStart, claim.pageEnd), section].filter(Boolean).join(" · ");
 }
 
 // Turns a saved question back into what the page shows. Questions that never
@@ -243,12 +244,7 @@ export function AskView() {
               <div className="flex gap-3">
                 <AssistantMark />
                 <div className="min-w-0 flex-1 pt-0.5">
-                  {turn.status === "checking" && (
-                    <p className="flex items-center gap-2 text-slate-500" role="status">
-                      <span className="h-2 w-2 animate-pulse rounded-full bg-brand" aria-hidden />
-                      Searching your documents and checking sources...
-                    </p>
-                  )}
+                  {turn.status === "checking" && <Checking />}
                   {turn.status === "error" && (
                     <p role="alert" className="notice-error">
                       {turn.error}
@@ -338,6 +334,35 @@ function QuestionBox(props: {
         </svg>
       </button>
     </form>
+  );
+}
+
+// Shown while an answer is being made. Nothing is shown before every check
+// has passed, so this says what's happening and why it takes a while. It
+// doesn't claim a step has finished: the server answers in one go.
+function Checking() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 5000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div role="status">
+      <p className="flex items-center gap-2 text-slate-600">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-brand" aria-hidden />
+        Searching your documents and checking sources...
+      </p>
+      {slow && (
+        <p className="mt-1 text-sm text-slate-400">
+          Every statement is checked against its exact quote before you see it, so this can take up to half a minute.
+        </p>
+      )}
+      <div className="mt-4 space-y-2" aria-hidden>
+        <div className="h-3 w-11/12 animate-pulse rounded bg-slate-100" />
+        <div className="h-3 w-4/5 animate-pulse rounded bg-slate-100" />
+        <div className="h-3 w-2/3 animate-pulse rounded bg-slate-100" />
+      </div>
+    </div>
   );
 }
 
@@ -439,9 +464,21 @@ function ClaimView({ claim: c, showFile }: { claim: Claim; showFile: boolean }) 
           <span aria-hidden className="transition-transform group-open:rotate-180">&#9662;</span>
         </summary>
         <blockquote className="quote mt-2 whitespace-pre-wrap break-words">&ldquo;{c.quote}&rdquo;</blockquote>
-        <Link className="link mt-2 inline-block text-xs" href={`/documents/${c.documentId}#chunk-${c.chunkId}`}>
-          {c.filename}
-          {where(c) && `, ${where(c)}`}
+        <Link
+          className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-md text-xs text-slate-600 hover:text-brand"
+          href={`/documents/${c.documentId}#chunk-${c.chunkId}`}
+          onClick={() => rememberQuote(c.chunkId, c.quote)}
+          title={c.heading ? `${c.filename} · ${c.heading}` : c.filename}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+            <path d="M14 3v5h5" />
+          </svg>
+          <span className="truncate">
+            <span className="font-medium text-slate-800">{c.filename}</span>
+            {where(c) && ` · ${where(c)}`}
+          </span>
+          <span aria-hidden>&rarr;</span>
         </Link>
       </details>
     </div>

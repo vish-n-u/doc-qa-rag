@@ -13,7 +13,7 @@ const ChatsContext = createContext<{ reloadChats: () => Promise<void> }>({ reloa
 export const useChats = () => useContext(ChatsContext);
 
 // Frame for every signed-in page: a sidebar with new chat, past chats,
-// documents and the account, plus a redirect to the login page for visitors
+// documents and a link to the account page, plus a redirect to the login page for visitors
 // without a session. The API checks the session on every request anyway; this
 // only saves people from an empty page.
 export function AppShell({ children }: { children: ReactNode }) {
@@ -64,6 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Sidebar
           open={menuOpen}
           chats={chats}
+          name={session.user.name}
           email={session.user.email}
           onClose={() => setMenuOpen(false)}
           onLogOut={logOut}
@@ -94,6 +95,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 function Sidebar(props: {
   open: boolean;
   chats: ChatSummary[];
+  name: string;
   email: string;
   onClose: () => void;
   onLogOut: () => void;
@@ -165,16 +167,26 @@ function Sidebar(props: {
         )}
       </nav>
 
-      <div className="flex items-center gap-2 border-t border-slate-200 p-3">
-        <span
-          aria-hidden
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand uppercase"
+      <div className="flex items-center gap-1 border-t border-slate-200 p-2">
+        <Link
+          href="/account"
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1.5 transition-colors ${
+            pathname === "/account" ? "bg-slate-200" : "hover:bg-slate-200/60"
+          }`}
+          aria-current={pathname === "/account" ? "page" : undefined}
+          title="Account"
         >
-          {props.email.charAt(0)}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm text-slate-700" title={props.email}>
-          {props.email}
-        </span>
+          <span
+            aria-hidden
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand uppercase"
+          >
+            {(props.name.trim() || props.email).charAt(0)}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium text-slate-900">{props.name.trim() || "Account"}</span>
+            <span className="block truncate text-xs text-slate-500">{props.email}</span>
+          </span>
+        </Link>
         <button
           className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
           onClick={props.onLogOut}
