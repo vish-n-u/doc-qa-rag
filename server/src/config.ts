@@ -31,20 +31,54 @@ const schema = z.object({
 
 export type Config = z.infer<typeof schema>;
 
-export function loadConfig(): Config {
-  const parsed = schema.safeParse(process.env);
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = schema.safeParse(env);
   if (!parsed.success) {
     // Only variable names are printed, never their values.
-    const names = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
-    throw new Error(`Missing or invalid environment variables: ${names}`);
+    const names = parsed.error.issues.map((issue) => issue.path.join("."));
+    throw new Error(`Missing or invalid environment variables: ${names.join(", ")}.${keyHint(names)}`);
   }
+  refuseLocalDefaultsInPublic(parsed.data);
   return parsed.data;
+}
+
+// docker-compose.yml falls back to "local-only-..." passwords and secret, so
+// reviewers only need an OpenAI key. Those values are public (they are in the
+// repo), so they are allowed only when the app is opened at localhost.
+const LOCAL_DEFAULT_MARKER = "local-only-";
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+export function refuseLocalDefaultsInPublic(config: Config): void {
+  const publicUrl = config.BETTER_AUTH_URL;
+  if (publicUrl === undefined) return;
+  const host = new URL(publicUrl).hostname;
+  if (LOCAL_HOSTS.has(host) || host.endsWith(".localhost")) return;
+  const usingDefaults = [
+    ["BETTER_AUTH_SECRET", config.BETTER_AUTH_SECRET],
+    ["DATABASE_URL", config.DATABASE_URL],
+    ["AUTH_DATABASE_URL", config.AUTH_DATABASE_URL],
+  ]
+    .filter(([, value]) => value?.includes(LOCAL_DEFAULT_MARKER))
+    .map(([name]) => name);
+  if (usingDefaults.length > 0) {
+    throw new Error(
+      `The app is served at a public address but uses the built-in local-only values for: ${usingDefaults.join(", ")}. ` +
+        "Set your own passwords and BETTER_AUTH_SECRET in .env (see .env.example).",
+    );
+  }
+}
+
+// The one setting a reviewer must provide gets directions, not just its name.
+function keyHint(names: string[]): string {
+  return names.includes("OPENAI_API_KEY")
+    ? " Put OPENAI_API_KEY=your-key in a file named .env next to docker-compose.yml (see README), then start again."
+    : "";
 }
 
 // Narrows an optional setting to a required one, for the processes that need it.
 export function required<T>(value: T | undefined, name: string): T {
   if (value === undefined) {
-    throw new Error(`Missing environment variable: ${name}`);
+    throw new Error(`Missing environment variable: ${name}.${keyHint([name])}`);
   }
   return value;
 }

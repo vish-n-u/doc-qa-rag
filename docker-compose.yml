@@ -9,6 +9,12 @@
 #
 # Only the proxy is published to your computer. The API and database are reachable
 # only from inside Docker's network, so nobody can skip Caddy and fake an IP address.
+#
+# The only setting you must provide is OPENAI_API_KEY (in .env). The database
+# passwords and the cookie secret fall back to "local-only-..." values, so the app
+# runs on your own computer with no other setup. The database is never published
+# outside Docker. The API refuses to start with those values at any address other
+# than localhost, so a real deployment must set its own (see .env.example).
 
 x-server-image: &server-image
   build: ./server
@@ -19,12 +25,12 @@ services:
     image: pgvector/pgvector:0.8.1-pg17
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-only-postgres-password}
       POSTGRES_DB: docqa
       # Read by db/init/01-roles.sh the first time the database is created.
-      APP_OWNER_PASSWORD: ${APP_OWNER_PASSWORD:?set APP_OWNER_PASSWORD in .env}
-      APP_AUTH_PASSWORD: ${APP_AUTH_PASSWORD:?set APP_AUTH_PASSWORD in .env}
-      APP_USER_PASSWORD: ${APP_USER_PASSWORD:?set APP_USER_PASSWORD in .env}
+      APP_OWNER_PASSWORD: ${APP_OWNER_PASSWORD:-local-only-owner-password}
+      APP_AUTH_PASSWORD: ${APP_AUTH_PASSWORD:-local-only-auth-password}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:-local-only-user-password}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
@@ -38,7 +44,7 @@ services:
     <<: *server-image
     command: ["npm", "run", "migrate", "--", "up"]
     environment:
-      DATABASE_URL: postgres://app_owner:${APP_OWNER_PASSWORD}@db:5432/docqa
+      DATABASE_URL: postgres://app_owner:${APP_OWNER_PASSWORD:-local-only-owner-password}@db:5432/docqa
     depends_on:
       db:
         condition: service_healthy
@@ -47,9 +53,9 @@ services:
     <<: *server-image
     command: ["node", "dist/api/index.js"]
     environment:
-      DATABASE_URL: postgres://app_user:${APP_USER_PASSWORD}@db:5432/docqa
-      AUTH_DATABASE_URL: postgres://app_auth:${APP_AUTH_PASSWORD}@db:5432/docqa
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
+      DATABASE_URL: postgres://app_user:${APP_USER_PASSWORD:-local-only-user-password}@db:5432/docqa
+      AUTH_DATABASE_URL: postgres://app_auth:${APP_AUTH_PASSWORD:-local-only-auth-password}@db:5432/docqa
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-local-only-secret-for-your-own-computer}
       BETTER_AUTH_URL: ${PUBLIC_URL:-http://localhost:8080}
       PORT: "4000"
       # The API embeds questions and rewrites follow-ups. The key never reaches the browser.
@@ -66,7 +72,7 @@ services:
     <<: *server-image
     command: ["node", "dist/worker/index.js"]
     environment:
-      DATABASE_URL: postgres://app_user:${APP_USER_PASSWORD}@db:5432/docqa
+      DATABASE_URL: postgres://app_user:${APP_USER_PASSWORD:-local-only-user-password}@db:5432/docqa
       # Never sent to the browser.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
@@ -105,9 +111,9 @@ services:
       target: build
     command: ["sh", "-c", "DATABASE_URL=$$MIGRATE_DATABASE_URL npm run migrate -- up && npm test"]
     environment:
-      MIGRATE_DATABASE_URL: postgres://app_owner:${APP_OWNER_PASSWORD}@db:5432/docqa_test
-      DATABASE_URL: postgres://app_user:${APP_USER_PASSWORD}@db:5432/docqa_test
-      AUTH_DATABASE_URL: postgres://app_auth:${APP_AUTH_PASSWORD}@db:5432/docqa_test
+      MIGRATE_DATABASE_URL: postgres://app_owner:${APP_OWNER_PASSWORD:-local-only-owner-password}@db:5432/docqa_test
+      DATABASE_URL: postgres://app_user:${APP_USER_PASSWORD:-local-only-user-password}@db:5432/docqa_test
+      AUTH_DATABASE_URL: postgres://app_auth:${APP_AUTH_PASSWORD:-local-only-auth-password}@db:5432/docqa_test
     depends_on:
       db:
         condition: service_healthy

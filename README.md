@@ -8,16 +8,19 @@ Sign up, upload your own documents, and ask questions about them. Every statemen
 
 You need Docker (with Docker Compose) and an OpenAI API key.
 
-1. Copy the example settings and fill in every value:
+1. Put your OpenAI key in a file named `.env` in this folder. That's the only setting needed:
    ```powershell
-   Copy-Item .env.example .env
+   Set-Content .env "OPENAI_API_KEY=your-key-here"
    ```
-   The passwords and `BETTER_AUTH_SECRET` can be any long random strings (`.env.example` shows a one-line way to make one). `OPENAI_API_KEY` is your key. `.env` is never committed.
+   On Mac or Linux: `echo "OPENAI_API_KEY=your-key-here" > .env`. The key needs access to the chat model `gpt-6-luna` (change `OPENAI_CHAT_MODEL` in `.env` to use another). `.env` is never committed.
 2. Start everything:
    ```powershell
    docker compose up --build
    ```
-3. Open http://localhost:8080 (the public home page), click **Get started**, sign up, upload a PDF, DOCX, TXT or MD file, wait until it says **Ready**, and click **Ask a question**.
+   The first build takes a few minutes. Port 8080 must be free.
+3. Open http://localhost:8080, click **Get started**, sign up, upload a PDF, DOCX, TXT or MD file, wait until it says **Ready**, and click **Ask a question**. To try it straight away, upload a file from [`eval/manual/`](eval/manual/) and ask the questions in its sheet ([edge cases](eval/manual/edge-case-questions.md), [PDF text fixes](eval/manual/text-fix-questions.md)). Each question costs a fraction of a cent of OpenAI usage.
+
+The database passwords and the sign-in secret fall back to built-in `local-only-...` values, so nothing else needs setting up on your own computer. The database is never published outside Docker, and the API refuses to start with those values at any address other than localhost. To deploy, fill in every value in [.env.example](.env.example).
 
 To run the tests (they use their own database, `docqa_test`, and fake AI models, so they cost nothing):
 
@@ -148,11 +151,12 @@ Each of these gives something up. In every case we chose what keeps answers corr
 
 - **A wrong answer is worse than no answer.** Every claim must carry an exact quote that passes a check in code and a meaning check by a second model call. *Cost:* the app sometimes leaves out a fact that was correct (see the evaluation above), and says "part of the answer couldn't be verified". We accept a missing fact over a made-up one.
 - **No streaming.** The answer appears only after every check has passed, with "Checking sources..." in the meantime. *Cost:* a wait of several seconds, where streaming would show text at once. But streaming would show sentences we later have to take back.
-- **The quote check is done in code, not by a model.** A model can be talked into agreeing; a string comparison can't. Only spacing and line breaks are ignored, and numbers must match exactly. *Cost:* a quote that is correct but slightly reworded by the model is rejected.
+- **The quote check is done in code, not by a model.** A model can be talked into agreeing; a string comparison can't. Only spacing, line breaks and look-alike characters (curly vs straight quotes, dash types) are ignored; letters and numbers must match exactly. *Cost:* a quote that is correct but slightly reworded by the model is rejected.
 - **Hybrid search: meaning plus words.** Meaning search finds "time off for my baby" in a section called "family leave". Word search finds "Invoice 4471", where meaning search is weak. *Cost:* two searches per question and a merge step, which is small.
 - **Exact vector search, no approximate index.** An approximate index combined with a per-user filter can silently miss the right passage. *Cost:* search gets slower as one user's documents grow. That's fine at 300 pages per file. A user with many thousands of documents would need a different design.
 - **One Postgres for everything.** Files, chunks, embeddings, chats and the job queue live in one database, so deleting a document is one transaction and nothing is left behind. Row-level security covers all of it. *Cost:* no separate file storage or vector database. That's fine at this size, but a large deployment would want files moved out.
 - **Two locks on privacy.** Our code filters by the signed-in user, and Postgres row-level security enforces the same rule again. *Cost:* every query runs inside a transaction that sets the current user, which is more code.
+- **Only an OpenAI key is needed to run it locally.** The database passwords and sign-in secret fall back to `local-only-...` values written in `docker-compose.yml`, so a reviewer runs one command. *Cost:* those values are public. That's acceptable because the database is never published outside Docker, and the API refuses to start with them at any address other than localhost, so they can't reach a real deployment by accident.
 - **Table and scan pages are read by the chat model from page images.** That's the only way to get a scanned page or a complicated table right. Every number the model writes is checked against the PDF's own text, and scans are labelled "unverified scan". *Cost:* slower and more expensive processing. At most 30 pages per document are read this way.
 - **Old versions leave search the moment a replacement is confirmed**, even before the new one is ready. *Cost:* for a minute or two, that document can't answer questions at all. That's better than an out-of-date answer.
 - **Follow-ups are rewritten using earlier questions only, never earlier answers.** An earlier answer may come from a version that has since been replaced. *Cost:* a rewrite sometimes narrows the question (see Known gaps), so the page shows "Understood as: ...".
@@ -193,7 +197,7 @@ Each of these gives something up. In every case we chose what keeps answers corr
 
 ## Deploying later
 
-All settings come from environment variables, nothing hardcodes `localhost`, and the browser reaches the API through the same address as the website. To deploy, set `PUBLIC_URL` to your address, replace `:80` in the `Caddyfile` with your domain, and publish ports 80 and 443; Caddy then gets an HTTPS certificate by itself.
+All settings come from environment variables, nothing hardcodes `localhost`, and the browser reaches the API through the same address as the website. To deploy, fill in every password and `BETTER_AUTH_SECRET` in `.env` (the API refuses to start at a public address while any built-in `local-only-...` value is in use), set `PUBLIC_URL` to your address, replace `:80` in the `Caddyfile` with your domain, and publish ports 80 and 443; Caddy then gets an HTTPS certificate by itself.
 
 ## AI setup
 
